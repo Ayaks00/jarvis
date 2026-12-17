@@ -40,6 +40,20 @@ python3 -m http.server 8080
 # откройте http://localhost:8080/demo/
 ```
 
+### 2. Вообще без сервера — один файл
+
+`standalone.html` — это демо, в котором ядро и стили уже включены внутрь.
+Работает без npm, без сервера и без интернета:
+
+```bash
+# просто откройте файл в браузере (двойной клик или перетащите)
+open voice-input/standalone.html        # macOS
+xdg-open voice-input/standalone.html    # Linux
+start voice-input\standalone.html       # Windows
+```
+
+Пересобрать после изменений: `node demo/build-standalone.mjs`.
+
 > Микрофон работает только в безопасном контексте: `https://` или `http://localhost`.
 > Если открываете через IP/домен без HTTPS — браузер заблокирует микрофон.
 
