@@ -1,8 +1,0 @@
-PySide6
-sounddevice
-numpy
-faster-whisper
-openai
-send2trash
-nvidia-cublas-cu12
-nvidia-cudnn-cu12==9.*
