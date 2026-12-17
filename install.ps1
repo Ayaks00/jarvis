@@ -12,7 +12,17 @@ if (-not (Test-Path "$dir\config.ini")) { Copy-Item "$PSScriptRoot\config.ini" $
 $python = $null
 try { $python = & py -3.12 -c "import sys; print(sys.executable)" 2>$null } catch {}
 if (-not $python) {
-    winget install -e --id Python.Python.3.12 --scope machine --accept-package-agreements --accept-source-agreements
+    Write-Host "Скачиваю Python 3.12 с python.org..."
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    $installer = "$dir\python-setup.exe"
+    $ProgressPreference = "SilentlyContinue"
+    Invoke-WebRequest "https://www.python.org/ftp/python/3.12.10/python-3.12.10-amd64.exe" -OutFile $installer -UseBasicParsing
+    $sign = Get-AuthenticodeSignature $installer
+    if ($sign.Status -ne "Valid" -or $sign.SignerCertificate.Subject -notlike "*Python Software Foundation*") {
+        throw "Подпись установщика Python не прошла проверку"
+    }
+    Start-Process $installer -ArgumentList "/quiet InstallAllUsers=1 Include_launcher=1" -Wait
+    Remove-Item $installer
     $python = "$env:ProgramFiles\Python312\python.exe"
     if (-not (Test-Path $python)) { throw "Не удалось поставить Python 3.12. Установите его с python.org и запустите снова." }
 }
