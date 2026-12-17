@@ -35,6 +35,19 @@ const ERROR_MESSAGES_RU = {
   'language-not-supported': 'Этот язык не поддерживается браузером.',
   'bad-grammar': 'Ошибка грамматики распознавания.',
   'unsupported': 'Голосовой ввод не поддерживается этим браузером. Используйте Chrome или Edge.',
+  'brave-network':
+    'Brave отключает речевой сервис Google, поэтому распознавание здесь не работает. ' +
+    'Откройте демо в Chrome/Edge/Safari или выберите движок «Офлайн Whisper».',
+  'model-error':
+    'Не удалось загрузить модель Whisper. Проверьте доступ к HuggingFace и интернет.',
+  'transcribe-error': 'Не удалось распознать аудио.',
+}
+
+/** Определяем Brave: у него есть webkitSpeechRecognition, но нет Google-бэкенда. */
+function isBraveBrowser() {
+  if (typeof navigator === 'undefined') return false
+  if (navigator.brave && typeof navigator.brave.isBrave === 'function') return true
+  return /\bBrave\b/i.test(navigator.userAgent || '')
 }
 
 export class VoiceInput {
@@ -113,6 +126,7 @@ export class VoiceInput {
   }
 
   _emitError(code, message) {
+    if (code === 'network' && isBraveBrowser()) code = 'brave-network'
     const err = {
       code,
       message: message || ERROR_MESSAGES_RU[code] || `Ошибка голосового ввода: ${code}`,

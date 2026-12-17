@@ -15,10 +15,13 @@ const root = join(here, '..')
 const html = await readFile(join(here, 'index.html'), 'utf8')
 // Важно: в комментариях ядра встречается "</script>" — экранируем,
 // иначе он преждевременно закроет тег <script> и сломает HTML.
-const core = (await readFile(join(root, 'src/voice-input.js'), 'utf8')).replace(
-  /<\/script/gi,
-  '<\\/script'
-)
+// В один inline-<script> нельзя инлайнить два «export default» — убираем их.
+const escapeScript = (s) =>
+  s
+    .replace(/<\/script/gi, '<\\/script')
+    .replace(/^export default .*$/m, '/* export default убран (инлайн-сборка) */')
+const core = escapeScript(await readFile(join(root, 'src/voice-input.js'), 'utf8'))
+const localWhisper = escapeScript(await readFile(join(root, 'src/local-whisper.js'), 'utf8'))
 const css = await readFile(join(root, 'src/voice-input.css'), 'utf8')
 
 let out = html
@@ -32,16 +35,22 @@ out = out.replace(
   '/* CSS инлайн — отдельная загрузка не нужна */\n'
 )
 
-// 3. Убираем импорт ядра — оно инлайн в тот же <script type="module">
+// 3. Убираем импорты — они инлайн в тот же <script type="module">
 out = out.replace(
   /import \{ VoiceInput \} from '\.\.\/src\/voice-input\.js'\n/,
   '/* ядро voice-input.js инлайн ниже */\n'
 )
+out = out.replace(
+  /import \{ LocalWhisperInput \} from '\.\.\/src\/local-whisper\.js'\n/,
+  '/* офлайн-движок local-whisper.js инлайн ниже */\n'
+)
 
-// 4. Инлайним ядро в начало модуля
+// 4. Инлайним ядра в начало модуля
 out = out.replace(
   /(<script type="module">)\n/,
-  `$1\n/* ===== voice-input.js (инлайн) ===== */\n${core}\n/* ===== /voice-input.js ===== */\n`
+  `$1\n/* ===== voice-input.js (инлайн) ===== */\n${core}\n` +
+    `/* ===== local-whisper.js (инлайн) ===== */\n${localWhisper}\n` +
+    `/* ===== /инлайн ===== */\n`
 )
 
 // 5. Метка, что это автономная версия

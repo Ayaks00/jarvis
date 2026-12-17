@@ -14,6 +14,7 @@
       --muted: rgba(232, 244, 255, 0.6);
       --border: rgba(255, 255, 255, 0.12);
       --danger: #ff5470;
+      --ok: #2ee6a8;
     }
     * { box-sizing: border-box; }
     html, body { height: 100%; }
@@ -39,12 +40,7 @@
       padding: 28px;
       box-shadow: 0 30px 80px rgba(0, 0, 0, 0.45);
     }
-    header {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      margin-bottom: 18px;
-    }
+    header { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
     .logo {
       width: 38px; height: 38px; border-radius: 50%;
       background: conic-gradient(from 180deg, var(--accent), var(--accent-2), var(--accent));
@@ -59,20 +55,21 @@
     @media (max-width: 620px) { .grid { grid-template-columns: 1fr; } }
     label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 6px; }
     select, input[type=text] {
-      width: 100%;
-      font: inherit;
-      color: var(--text);
+      width: 100%; font: inherit; color: var(--text);
       background: rgba(255, 255, 255, 0.05);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 9px 12px;
+      border: 1px solid var(--border); border-radius: 10px; padding: 9px 12px;
     }
     .meta { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 18px; font-size: 12px; color: var(--muted); }
     .chip { border: 1px solid var(--border); border-radius: 999px; padding: 4px 10px; }
-    .chip.ok { color: #2ee6a8; border-color: rgba(46, 230, 168, 0.4); }
+    .chip.ok { color: var(--ok); border-color: rgba(46, 230, 168, 0.4); }
     .chip.bad { color: var(--danger); border-color: rgba(255, 84, 112, 0.4); }
     footer { margin-top: 18px; color: var(--muted); font-size: 12px; text-align: center; }
     kbd { background: rgba(255,255,255,0.08); border-radius: 6px; padding: 1px 6px; font-size: 11px; }
+    .progress { height: 6px; border-radius: 999px; background: rgba(255,255,255,0.08); overflow: hidden; margin-top: 12px; }
+    .progress > i { display: block; height: 100%; width: 0; border-radius: 999px;
+      background: linear-gradient(90deg, var(--accent), var(--accent-2)); transition: width .2s ease; }
+    .hint { font-size: 12px; color: var(--muted); margin-top: 10px; line-height: 1.5; }
+    .hint b { color: var(--text); }
   </style>
 </head>
 <body>
@@ -81,11 +78,10 @@
       <div class="logo">J</div>
       <div>
         <h1>JARVIS · Голосовой ввод</h1>
-        <p class="sub">Web Speech API · Whisper-фолбэк · без зависимостей</p>
+        <p class="sub">Web Speech API · Whisper-фолбэк · офлайн Whisper</p>
       </div>
     </header>
 
-    <!-- Здесь монтируется компонент -->
     <div id="app"></div>
 
     <div class="meta">
@@ -96,14 +92,14 @@
     </div>
 
     <footer>
-      Звук распознаётся локально в браузере, либо отправляется на ваш Whisper-сервер.
+      Звук распознаётся локально в браузере, на вашем Whisper-сервере или офлайн-моделью.
       Модуль: <code>voice-input/src/voice-input.js</code>
     </footer>
   </main>
 
   <script type="module">
     import { VoiceInput } from '../src/voice-input.js'
-    const core = new VoiceInput({ lang: 'ru-RU' })
+    import { LocalWhisperInput } from '../src/local-whisper.js'
 
     const app = document.getElementById('app')
     app.innerHTML = `
@@ -111,21 +107,21 @@
         <div>
           <label for="lang">Язык распознавания</label>
           <select id="lang">
-            <option value="ru-RU" selected>Русский</option>
-            <option value="en-US">Английский</option>
-            <option value="en-GB">Английский (UK)</option>
-            <option value="uk-UA">Украинский</option>
-            <option value="de-DE">Немецкий</option>
-            <option value="fr-FR">Французский</option>
-            <option value="es-ES">Испанский</option>
-            <option value="fi-FI">Финский</option>
+            <option value="ru" selected>Русский</option>
+            <option value="en">Английский</option>
+            <option value="uk">Украинский</option>
+            <option value="de">Немецкий</option>
+            <option value="fr">Французский</option>
+            <option value="es">Испанский</option>
+            <option value="fi">Финский</option>
           </select>
         </div>
         <div>
-          <label for="mode">Режим</label>
+          <label for="mode">Движок</label>
           <select id="mode">
-            <option value="auto" selected>Авто (Speech API)</option>
-            <option value="whisper">Whisper (нужен сервер)</option>
+            <option value="auto" selected>Авто (Web Speech API)</option>
+            <option value="offline">Офлайн Whisper (в браузере)</option>
+            <option value="whisper">Whisper-сервер</option>
           </select>
         </div>
         <div id="whisperRow" style="grid-column: 1 / -1; display:none">
@@ -140,6 +136,9 @@
           <span class="vi-dot" id="dot"></span><span id="statusText">Готово к работе</span>
         </div>
       </div>
+
+      <div class="progress" id="progressWrap" style="display:none"><i id="progressBar"></i></div>
+      <div class="hint" id="hint"></div>
 
       <div id="transcript" class="vi-transcript" data-placeholder="Нажмите на микрофон и говорите…" aria-live="polite"></div>
       <div id="error" class="vi-error" role="alert" style="display:none"></div>
@@ -166,6 +165,9 @@
     const dot = document.getElementById('dot')
     const transcriptEl = document.getElementById('transcript')
     const errorEl = document.getElementById('error')
+    const hintEl = document.getElementById('hint')
+    const progressWrap = document.getElementById('progressWrap')
+    const progressBar = document.getElementById('progressBar')
     const copyBtn = document.getElementById('copy')
     const clearBtn = document.getElementById('clear')
     const saveBtn = document.getElementById('save')
@@ -173,61 +175,124 @@
     const chipMode = document.getElementById('chip-mode')
     const chipLang = document.getElementById('chip-lang')
 
-    // Поддержка
+    // --- поддержка ---
     const support = VoiceInput.isSupported()
+    const isBrave = Boolean(navigator.brave)
     chipSupport.textContent = support.speechRecognition
-      ? 'SpeechRecognition: да'
+      ? 'Web Speech API: есть'
       : support.mediaRecorder
-        ? 'SpeechRecognition: нет · MediaRecorder: да'
+        ? 'Web Speech API: нет'
         : 'голосовой ввод не поддерживается'
     chipSupport.className = 'chip ' + (support.supported ? 'ok' : 'bad')
 
-    function applyConfig() {
-      core.lang = langSel.value
-      core.continuous = true
-      core.whisperEndpoint = modeSel.value === 'whisper' ? whisperUrl.value : ''
-      whisperRow.style.display = modeSel.value === 'whisper' ? 'block' : 'none'
+    const HINTS = {
+      auto: isBrave
+        ? '<b>Brave:</b> в нём отключён речевой сервис Google, поэтому режим «Авто» здесь не сработает. Выберите <b>«Офлайн Whisper»</b> — он работает без Google.'
+        : 'Режим «Авто» использует речевой сервис браузера. Если появится ошибка network — попробуйте «Офлайн Whisper».',
+      offline: 'Модель Whisper скачивается один раз (~75 МБ) и дальше кэшируется. Работает без Google и без сервера. Первый запуск может занять время.',
+      whisper: 'Нужен запущенный Whisper-сервер. Например: OPENAI_API_KEY=... python3 server/whisper-proxy.py',
+    }
+
+    // --- движок ---
+    let core = null
+    let currentMode = 'auto'
+
+    function wire(core) {
+      core.onStateChange = (s) => {
+        micBtn.classList.toggle('is-listening', s === 'listening' || s === 'loading')
+        micBtn.classList.toggle('is-processing', s === 'processing')
+        micBtn.setAttribute('aria-pressed', String(core.isListening))
+        micBtn.setAttribute('aria-label', core.isListening ? 'Остановить голосовой ввод' : 'Начать голосовой ввод')
+        dot.className = 'vi-dot ' + s
+        const labels = {
+          idle: 'Готово к работе',
+          loading: core.mode === 'whisper-local' ? 'Загружаю модель…' : 'Запуск…',
+          listening: 'Слушаю… говорите',
+          processing: 'Распознаю…',
+          error: 'Ошибка',
+        }
+        statusText.textContent = labels[s] || s
+        chipMode.textContent = 'режим: ' + (core.mode || currentMode)
+      }
+      core.onResult = (r) => {
+        transcriptEl.innerHTML = escapeHtml(r.transcript) +
+          (r.interim ? `<span class="vi-interim">${escapeHtml(r.interim)}</span>` : '')
+        copyBtn.disabled = !r.transcript
+        clearBtn.disabled = !r.transcript && !r.interim
+        saveBtn.disabled = !r.transcript
+      }
+      core.onError = (e) => {
+        errorEl.textContent = e.message
+        errorEl.style.display = 'block'
+        setTimeout(() => { errorEl.style.display = 'none' }, 9000)
+      }
+      core.onProgress = (info) => {
+        if (info.status === 'loading-model') {
+          progressWrap.style.display = 'block'
+          progressBar.style.width = (info.progress || 0) + '%'
+        } else {
+          progressWrap.style.display = 'none'
+        }
+      }
+    }
+
+    // onProgress нужно передать в конструктор — поэтому создаём движок здесь
+    function makeCore(mode) {
+      if (core) core.destroy()
+      const lang = langSel.value
+      const onProgress = (info) => {
+        if (info.status === 'loading-model') {
+          progressWrap.style.display = 'block'
+          progressBar.style.width = (info.progress || 0) + '%'
+        } else {
+          progressWrap.style.display = 'none'
+        }
+      }
+      if (mode === 'offline') {
+        core = new LocalWhisperInput({ lang, onProgress })
+      } else {
+        core = new VoiceInput({
+          lang: lang === 'ru' ? 'ru-RU' : lang + '-' + lang.toUpperCase(),
+          whisperEndpoint: mode === 'whisper' ? whisperUrl.value : '',
+        })
+      }
+      wire(core)
+      chipMode.textContent = 'режим: ' + (core.mode || mode)
+    }
+
+    function applyUi() {
+      const mode = modeSel.value
+      whisperRow.style.display = mode === 'whisper' ? 'block' : 'none'
+      hintEl.innerHTML = HINTS[mode] || ''
       chipLang.textContent = langSel.value
     }
-    langSel.addEventListener('change', applyConfig)
-    modeSel.addEventListener('change', applyConfig)
-    whisperUrl.addEventListener('input', applyConfig)
 
-    core.onStateChange = (s) => {
-      micBtn.classList.toggle('is-listening', s === 'listening')
-      micBtn.classList.toggle('is-processing', s === 'processing')
-      micBtn.setAttribute('aria-pressed', String(core.isListening))
-      micBtn.setAttribute('aria-label', core.isListening ? 'Остановить голосовой ввод' : 'Начать голосовой ввод')
-      dot.className = 'vi-dot ' + s
-      statusText.textContent =
-        s === 'listening' ? 'Слушаю… говорите' :
-        s === 'processing' ? 'Распознаю…' :
-        s === 'error' ? 'Ошибка' : 'Готово к работе'
-      chipMode.textContent = 'режим: ' + (core.mode || '—')
-    }
-    core.onResult = (r) => {
-      transcriptEl.innerHTML = escapeHtml(r.transcript) +
-        (r.interim ? `<span class="vi-interim">${escapeHtml(r.interim)}</span>` : '')
-      copyBtn.disabled = !r.transcript
-      clearBtn.disabled = !r.transcript && !r.interim
-      saveBtn.disabled = !r.transcript
-    }
-    core.onError = (e) => {
-      errorEl.textContent = e.message
-      errorEl.style.display = 'block'
-      setTimeout(() => { errorEl.style.display = 'none' }, 6000)
-    }
-    core.onEnd = () => { chipMode.textContent = 'режим: ' + (core.mode || '—') }
+    modeSel.addEventListener('change', () => {
+      const mode = modeSel.value
+      currentMode = mode
+      applyUi()
+      makeCore(mode)
+    })
+    langSel.addEventListener('change', () => {
+      chipLang.textContent = langSel.value
+      if (core) {
+        core.lang = langSel.value
+        if (core.mode === 'whisper-local') makeCore(currentMode)
+      }
+    })
+    whisperUrl.addEventListener('input', () => {
+      if (core && core.mode === 'whisper') core.whisperEndpoint = whisperUrl.value
+    })
 
-    micBtn.addEventListener('click', () => core.toggle())
+    micBtn.addEventListener('click', () => core?.toggle())
     copyBtn.addEventListener('click', async () => {
-      await navigator.clipboard.writeText(core.transcript)
+      await navigator.clipboard.writeText(core?.transcript || '')
       copyBtn.textContent = 'Скопировано ✓'
       setTimeout(() => { copyBtn.textContent = 'Копировать' }, 1500)
     })
-    clearBtn.addEventListener('click', () => { core.reset(); transcriptEl.innerHTML = '' })
+    clearBtn.addEventListener('click', () => { core?.reset(); transcriptEl.innerHTML = '' })
     saveBtn.addEventListener('click', () => {
-      const blob = new Blob([core.transcript], { type: 'text/plain;charset=utf-8' })
+      const blob = new Blob([core?.transcript || ''], { type: 'text/plain;charset=utf-8' })
       const a = document.createElement('a')
       a.href = URL.createObjectURL(blob)
       a.download = 'jarvis-transcript.txt'
@@ -235,11 +300,10 @@
       URL.revokeObjectURL(a.href)
     })
 
-    // Пробел = старт/стоп
     window.addEventListener('keydown', (e) => {
       if (e.code === 'Space' && !/INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName)) {
         e.preventDefault()
-        core.toggle()
+        core?.toggle()
       }
     })
 
@@ -249,7 +313,8 @@
       }[c]))
     }
 
-    applyConfig()
+    applyUi()
+    makeCore('auto')
   </script>
 </body>
 </html>

@@ -114,11 +114,27 @@ import { VoiceInput as VoiceInputReact } from 'jarvis-voice-input/react'
 | Приоритет | Движок | Нужен ключ/сервер | Где работает |
 |---|---|---|---|
 | 1 | **Web Speech API** (`SpeechRecognition`) | нет | Chrome, Edge, Safari 14.1+, Opera |
-| 2 | **Whisper** через `whisperEndpoint` | да (OpenAI или свой) | везде, где есть `getUserMedia` + `MediaRecorder` |
+| 2 | **Офлайн Whisper** (`LocalWhisperInput`) | нет (модель с HF, один раз) | **везде, включая Brave и Firefox** |
+| 3 | **Whisper** через `whisperEndpoint` | да (OpenAI или свой) | везде, где есть `getUserMedia` + `MediaRecorder` |
 
 - `continuous: true` — распознавание не обрывается на паузах, перезапускается автоматически.
 - `interimResults: true` — текст появляется «на лету», до финального результата.
 - Ошибки микрофона/сети переведены на русский язык и приходят в `onError`.
+
+## 🦁 Brave и другие браузеры без Google-бэкенда
+
+**Важно:** Brave (а также Vivaldi, Opera и Chromium из некоторых дистрибутивов)
+отдают `webkitSpeechRecognition`, но **отключают речевой сервис Google**, поэтому
+распознавание всегда падает с ошибкой `network`. Это не ваш интернет и не наш код —
+см. [brave/brave-browser#2802](https://github.com/brave/brave-browser/issues/2802).
+
+Решения:
+1. Открыть демо в **Chrome / Edge / Safari** — работает сразу.
+2. В Brave выбрать движок **«Офлайн Whisper»** — распознавание происходит в браузере,
+   без Google и без сервера. Модель (~75 МБ) скачивается один раз и кэшируется.
+
+Модуль сам определяет Brave и при ошибке `network` показывает понятную подсказку
+(`voice-input/src/voice-input.js` → `brave-network`).
 
 ## 📡 Whisper-фолбэк
 
@@ -144,6 +160,27 @@ OPENAI_API_KEY=sk-... python3 server/whisper-proxy.py
 
 Прокси принимает `multipart/form-data` с полем `file` и проксирует в `WHISPER_UPSTREAM`
 (по умолчанию `https://api.openai.com/v1/audio/transcriptions`).
+
+## 🧊 Офлайн Whisper (в браузере)
+
+`src/local-whisper.js` — распознавание без Google и без сервера, прямо в браузере
+(Transformers.js + модель `Xenova/whisper-tiny`, кэш в IndexedDB). Интерфейс совместим
+с `VoiceInput`: `start() / stop() / toggle() / reset() / destroy()`, `onResult`,
+`onStateChange`, `onError`, `onStart`, `onEnd`.
+
+```js
+import { LocalWhisperInput } from './voice-input/src/local-whisper.js'
+
+const stt = new LocalWhisperInput({ lang: 'ru' })
+await stt.start()   // первый запуск подгружает модель
+stt.stop()          // останавливает запись и возвращает текст в onResult
+```
+
+- Формат «нажал — говоришь — отпустил»: `start()` включает запись, `stop()` транскрибирует.
+- Прогресс загрузки модели приходит в `onProgress({ status, progress })`.
+- `lang` — код (`ru`, `en`, `uk`, ...); если `autoLanguage: true` (по умолчанию),
+  язык определяется автоматически.
+- Передаётся WAV (16 бит PCM), поэтому не зависит от поддержки кодеков браузером.
 
 ## 📖 API ядра
 
@@ -176,12 +213,12 @@ isSupported, supportDetails, error, start, stop, toggle, reset }`.
 ```bash
 cd voice-input
 npm test
-# 13 pass / 0 fail
+# 21 pass / 0 fail
 ```
 
 Тесты покрывают: поддержку API, настройки, старт/стоп, склейку финального текста,
 промежуточные результаты, `no-speech` в continuous-режиме, ошибки микрофона,
-Whisper-режим (успех и HTTP-ошибка).
+Whisper-режим (успех и HTTP-ошибка), а также WAV-кодер и офлайн-движок.
 
 ## 🔧 Частые проблемы
 
@@ -189,6 +226,8 @@ Whisper-режим (успех и HTTP-ошибка).
 |---|---|
 | Микрофон не включается | Откройте через `https://` или `localhost`; проверьте разрешение в браузере |
 | «не поддерживается» | Используйте Chrome/Edge/Safari или подключите Whisper |
+| `network` в Brave | Так задумано в Brave: у неё отключён речевой сервис Google. Откройте Chrome/Edge или выберите «Офлайн Whisper» |
+| Ошибка загрузки модели | Проверьте доступ к `huggingface.co` и `cdn.jsdelivr.net` |
 | Нет промежуточного текста | Укажите `interimResults: true` |
 | Whisper не отвечает | Проверьте `whisperEndpoint` и CORS; прокси уже отдаёт `Access-Control-Allow-Origin: *` |
 | Распознавание обрывается | Так ведёт себя браузер на паузе; модуль перезапускает распознавание сам |

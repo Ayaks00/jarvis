@@ -15,6 +15,9 @@
     "./react": {
       "import": "./src/VoiceInput.jsx"
     },
+    "./local-whisper": {
+      "import": "./src/local-whisper.js"
+    },
     "./voice-input.css": "./src/voice-input.css",
     "./package.json": "./package.json"
   },
@@ -34,6 +37,9 @@
     "speech-recognition",
     "web-speech-api",
     "whisper",
+    "transformers.js",
+    "offline",
+    "brave",
     "jarvis",
     "react",
     "vanilla-js"
