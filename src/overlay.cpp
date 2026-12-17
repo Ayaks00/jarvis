@@ -22,6 +22,7 @@ State state = State::Loading;
 std::wstring caption;
 std::atomic<float> level{0};
 float smooth = 0, t = 0;
+unsigned raise = 0;
 
 Color colorOf(int alpha, float shade = 1.0f) {
     static const int rgb[][3] = {{138, 147, 166}, {41, 211, 255}, {157, 107, 255},
@@ -112,11 +113,15 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         delete u;
         SetTimer(hwnd, ANIM, 16, nullptr);
         paint();
-        ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        // Поверх всех окон, не забирая фокус у программы, в которой вы работаете.
+        SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
         return 0;
     }
     if (msg == WM_TIMER && wp == ANIM) {
         t += 0.016f;
+        if (++raise % 30 == 0)  // другие окна поверх всех могли перекрыть нас
+            SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         smooth += (level.load() - smooth) * 0.25f;
         paint();
         return 0;

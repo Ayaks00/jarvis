@@ -105,19 +105,10 @@ std::string recognize(const std::vector<float>& audio) {
     return first == std::string::npos ? "" : text.substr(first);
 }
 
-std::string readKey() {
-    std::ifstream f("key.txt");
-    std::string key;
-    f >> key;
-    if (key.rfind("\xEF\xBB\xBF", 0) == 0) key.erase(0, 3);
-    return key;
-}
-
 void load() {
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     try {
-        std::string key = readKey();
-        if (key.empty()) throw std::runtime_error("создайте файл key.txt с API-ключом DeepSeek");
+        LlmConfig config = loadLlmConfig();
 #ifdef JARVIS_CUDA
         const std::string name = "ggml-large-v3-turbo-q5_0.bin";  // для видеокарты
 #else
@@ -140,7 +131,7 @@ void load() {
         if (!whisper) throw std::runtime_error("модель не загрузилась, удалите папку models");
         wchar_t home[MAX_PATH] = L"";
         GetEnvironmentVariableW(L"USERPROFILE", home, MAX_PATH);
-        agent = std::make_unique<Agent>(key, utf8(home));
+        agent = std::make_unique<Agent>(config, utf8(home));
         ready = true;
         overlayShow(State::Done, L"Джарвис готов. Нажмите Ctrl+J", 2500);
     } catch (const std::exception& e) {
@@ -156,6 +147,7 @@ bool confirm(const std::string& name, const json& args) {
     if (details.size() > 1500)
         details = clip(details, 1500) + "\n…\nПоказано начало, всего байт: " + std::to_string(details.size());
     std::wstring text = L"Выполнить это действие?\n\n" + wide(name + "\n" + details);
+    // Окно подтверждения тоже должно появиться поверх всего, а не за чужим окном.
     return MessageBoxW(nullptr, text.c_str(), L"Джарвис: подтверждение",
                        MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2 | MB_TOPMOST | MB_SETFOREGROUND) == IDYES;
 }
@@ -212,11 +204,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         MessageBoxW(nullptr, L"Джарвис уже запущен.", L"Джарвис", MB_ICONINFORMATION);
         return 1;
     }
+    overlayCreate(instance);
     if (!RegisterHotKey(nullptr, 1, MOD_CONTROL | MOD_NOREPEAT, 'J')) {
-        MessageBoxW(nullptr, L"Ctrl+J уже занят другой программой.", L"Джарвис", MB_ICONERROR);
+        MessageBoxW(nullptr, L"Ctrl+J уже занят другой программой.", L"Джарвис",
+                    MB_ICONERROR | MB_TOPMOST);
         return 1;
     }
-    overlayCreate(instance);
     std::thread(load).detach();
     MSG msg;
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
