@@ -1,7 +1,12 @@
 #!/usr/bin/env node
 /**
  * Простой статический сервер для демо и локальной проверки модуля.
- * Запуск:  node demo/serve.mjs [port]
+ *
+ * Запуск:
+ *   node demo/serve.mjs          # порт 8080 (если занят — возьмёт следующий свободный)
+ *   node demo/serve.mjs 3000     # свой порт
+ *   HOST=127.0.0.1 node demo/serve.mjs   # слушать только localhost
+ *
  * Затем откройте  http://localhost:8080/demo/
  *
  * Внимание: для доступа к микрофону браузер требует безопасный контекст
@@ -15,7 +20,10 @@ import { fileURLToPath } from 'node:url'
 
 const __dirname = fileURLToPath(new URL('.', import.meta.url))
 const root = normalize(join(__dirname, '..'))
-const port = Number(process.argv[2]) || 8080
+const preferredPort = Number(process.argv[2]) || 8080
+// undefined → Node слушает dual-stack (:: с поддержкой IPv4), поэтому
+// работают и 127.0.0.1, и ::1 (localhost на многих Linux резолвится в ::1).
+const host = process.env.HOST || undefined
 
 const types = {
   '.html': 'text/html; charset=utf-8',
@@ -27,6 +35,9 @@ const types = {
   '.md': 'text/markdown; charset=utf-8',
   '.png': 'image/png',
   '.svg': 'image/svg+xml',
+  '.ico': 'image/x-icon',
+  '.webm': 'audio/webm',
+  '.ogg': 'audio/ogg',
 }
 
 const server = http.createServer(async (req, res) => {
@@ -39,13 +50,58 @@ const server = http.createServer(async (req, res) => {
       return
     }
     const body = await readFile(path)
-    res.writeHead(200, { 'Content-Type': types[extname(path)] || 'application/octet-stream' })
+    res.writeHead(200, {
+      'Content-Type': types[extname(path)] || 'application/octet-stream',
+      'Cache-Control': 'no-cache',
+    })
     res.end(body)
   } catch {
     res.writeHead(404).end('Not found')
   }
 })
 
-server.listen(port, '0.0.0.0', () => {
-  console.log(`JARVIS voice-input demo:  http://localhost:${port}/demo/`)
+function tryListen(port) {
+  return new Promise((resolve, reject) => {
+    const onListening = () => {
+      server.removeListener('error', onError)
+      resolve(port)
+    }
+    const onError = (err) => {
+      server.removeListener('listening', onListening)
+      reject(err)
+    }
+    server.once('listening', onListening)
+    server.once('error', onError)
+    server.listen(port, host)
+  })
+}
+
+async function main() {
+  let chosen = null
+  for (let p = preferredPort; p < preferredPort + 10; p++) {
+    try {
+      chosen = await tryListen(p)
+      break
+    } catch (e) {
+      if (e.code === 'EADDRINUSE') {
+        console.log(`· порт ${p} занят — пробую ${p + 1}…`)
+        continue
+      }
+      throw e
+    }
+  }
+  if (chosen === null) {
+    console.error(`✖ не удалось занять порт с ${preferredPort} по ${preferredPort + 9}`)
+    process.exit(1)
+  }
+  const shown = host || (chosen ? 'localhost' : 'localhost')
+  console.log(`\n  JARVIS voice-input · демо запущено\n`)
+  console.log(`  → http://localhost:${chosen}/demo/`)
+  console.log(`  → http://127.0.0.1:${chosen}/demo/\n`)
+  console.log(`  Остановка: Ctrl+C\n`)
+}
+
+main().catch((e) => {
+  console.error(e)
+  process.exit(1)
 })
