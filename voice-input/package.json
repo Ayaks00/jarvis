@@ -1,0 +1,45 @@
+{
+  "name": "jarvis-voice-input",
+  "version": "1.0.0",
+  "description": "Голосовой ввод (Speech-to-Text) без зависимостей: Web Speech API + Whisper-фолбэк. React-компонент и хук в комплекте.",
+  "type": "module",
+  "license": "MIT",
+  "main": "./src/voice-input.js",
+  "module": "./src/voice-input.js",
+  "types": "./src/voice-input.d.ts",
+  "exports": {
+    ".": {
+      "import": "./src/voice-input.js",
+      "types": "./src/voice-input.d.ts"
+    },
+    "./react": {
+      "import": "./src/VoiceInput.jsx"
+    },
+    "./voice-input.css": "./src/voice-input.css",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "src",
+    "demo",
+    "README.md"
+  ],
+  "scripts": {
+    "demo": "node demo/serve.mjs",
+    "demo:py": "python3 -m http.server 8080",
+    "test": "node --test tests/*.test.js"
+  },
+  "keywords": [
+    "voice-input",
+    "speech-to-text",
+    "speech-recognition",
+    "web-speech-api",
+    "whisper",
+    "jarvis",
+    "react",
+    "vanilla-js"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "sideEffects": false
+}

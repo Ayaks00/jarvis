@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>JARVIS · Голосовой ввод</title>
+  <style>
+    :root {
+      --bg-0: #05080f;
+      --bg-1: #0b1220;
+      --accent: #00d4ff;
+      --accent-2: #7c5cff;
+      --text: #e8f4ff;
+      --muted: rgba(232, 244, 255, 0.6);
+      --border: rgba(255, 255, 255, 0.12);
+      --danger: #ff5470;
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      color: var(--text);
+      background:
+        radial-gradient(1200px 600px at 20% -10%, rgba(0, 212, 255, 0.18), transparent 60%),
+        radial-gradient(900px 500px at 90% 0%, rgba(124, 92, 255, 0.22), transparent 55%),
+        linear-gradient(180deg, var(--bg-1), var(--bg-0));
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+    }
+    .panel {
+      width: min(760px, 100%);
+      border: 1px solid var(--border);
+      border-radius: 24px;
+      background: rgba(11, 18, 32, 0.72);
+      backdrop-filter: blur(14px);
+      padding: 28px;
+      box-shadow: 0 30px 80px rgba(0, 0, 0, 0.45);
+    }
+    header {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    .logo {
+      width: 38px; height: 38px; border-radius: 50%;
+      background: conic-gradient(from 180deg, var(--accent), var(--accent-2), var(--accent));
+      display: grid; place-items: center;
+      font-weight: 800; color: #05121f; font-size: 18px;
+      animation: spin 6s linear infinite;
+    }
+    @keyframes spin { to { filter: hue-rotate(360deg); } }
+    h1 { font-size: 20px; margin: 0; letter-spacing: 0.02em; }
+    .sub { color: var(--muted); font-size: 13px; margin: 4px 0 0; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 18px; }
+    @media (max-width: 620px) { .grid { grid-template-columns: 1fr; } }
+    label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+    select, input[type=text] {
+      width: 100%;
+      font: inherit;
+      color: var(--text);
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 9px 12px;
+    }
+    .meta { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 18px; font-size: 12px; color: var(--muted); }
+    .chip { border: 1px solid var(--border); border-radius: 999px; padding: 4px 10px; }
+    .chip.ok { color: #2ee6a8; border-color: rgba(46, 230, 168, 0.4); }
+    .chip.bad { color: var(--danger); border-color: rgba(255, 84, 112, 0.4); }
+    footer { margin-top: 18px; color: var(--muted); font-size: 12px; text-align: center; }
+    kbd { background: rgba(255,255,255,0.08); border-radius: 6px; padding: 1px 6px; font-size: 11px; }
+  </style>
+</head>
+<body>
+  <main class="panel">
+    <header>
+      <div class="logo">J</div>
+      <div>
+        <h1>JARVIS · Голосовой ввод</h1>
+        <p class="sub">Web Speech API · Whisper-фолбэк · без зависимостей</p>
+      </div>
+    </header>
+
+    <!-- Здесь монтируется компонент -->
+    <div id="app"></div>
+
+    <div class="meta">
+      <span class="chip" id="chip-support">проверка…</span>
+      <span class="chip" id="chip-mode">режим: —</span>
+      <span class="chip" id="chip-lang">ru-RU</span>
+      <span class="chip"><kbd>Пробел</kbd> старт/стоп</span>
+    </div>
+
+    <footer>
+      Звук распознаётся локально в браузере, либо отправляется на ваш Whisper-сервер.
+      Модуль: <code>voice-input/src/voice-input.js</code>
+    </footer>
+  </main>
+
+  <script type="module">
+    import { VoiceInput } from '../src/voice-input.js'
+    const core = new VoiceInput({ lang: 'ru-RU' })
+
+    const app = document.getElementById('app')
+    app.innerHTML = `
+      <div class="grid">
+        <div>
+          <label for="lang">Язык распознавания</label>
+          <select id="lang">
+            <option value="ru-RU" selected>Русский</option>
+            <option value="en-US">Английский</option>
+            <option value="en-GB">Английский (UK)</option>
+            <option value="uk-UA">Украинский</option>
+            <option value="de-DE">Немецкий</option>
+            <option value="fr-FR">Французский</option>
+            <option value="es-ES">Испанский</option>
+            <option value="fi-FI">Финский</option>
+          </select>
+        </div>
+        <div>
+          <label for="mode">Режим</label>
+          <select id="mode">
+            <option value="auto" selected>Авто (Speech API)</option>
+            <option value="whisper">Whisper (нужен сервер)</option>
+          </select>
+        </div>
+        <div id="whisperRow" style="grid-column: 1 / -1; display:none">
+          <label for="whisperUrl">Whisper endpoint (OpenAI-совместимый)</label>
+          <input type="text" id="whisperUrl" placeholder="http://localhost:9000/v1/audio/transcriptions" />
+        </div>
+      </div>
+
+      <div style="display:flex; gap:14px; align-items:center; margin-top:18px; flex-wrap:wrap">
+        <button id="mic" class="vi-mic" aria-pressed="false" aria-label="Голосовой ввод" title="Говорить"></button>
+        <div class="vi-status" id="status" role="status" aria-live="polite">
+          <span class="vi-dot" id="dot"></span><span id="statusText">Готово к работе</span>
+        </div>
+      </div>
+
+      <div id="transcript" class="vi-transcript" data-placeholder="Нажмите на микрофон и говорите…" aria-live="polite"></div>
+      <div id="error" class="vi-error" role="alert" style="display:none"></div>
+
+      <div class="vi-actions" style="margin-top:14px">
+        <button class="vi-btn" id="copy" disabled>Копировать</button>
+        <button class="vi-btn" id="clear" disabled>Очистить</button>
+        <button class="vi-btn" id="save" disabled>Сохранить в файл</button>
+      </div>
+    `
+    const style = document.createElement('link')
+    style.rel = 'stylesheet'
+    style.href = '../src/voice-input.css'
+    document.head.appendChild(style)
+
+    const micBtn = document.getElementById('mic')
+    micBtn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>`
+
+    const langSel = document.getElementById('lang')
+    const modeSel = document.getElementById('mode')
+    const whisperRow = document.getElementById('whisperRow')
+    const whisperUrl = document.getElementById('whisperUrl')
+    const statusText = document.getElementById('statusText')
+    const dot = document.getElementById('dot')
+    const transcriptEl = document.getElementById('transcript')
+    const errorEl = document.getElementById('error')
+    const copyBtn = document.getElementById('copy')
+    const clearBtn = document.getElementById('clear')
+    const saveBtn = document.getElementById('save')
+    const chipSupport = document.getElementById('chip-support')
+    const chipMode = document.getElementById('chip-mode')
+    const chipLang = document.getElementById('chip-lang')
+
+    // Поддержка
+    const support = VoiceInput.isSupported()
+    chipSupport.textContent = support.speechRecognition
+      ? 'SpeechRecognition: да'
+      : support.mediaRecorder
+        ? 'SpeechRecognition: нет · MediaRecorder: да'
+        : 'голосовой ввод не поддерживается'
+    chipSupport.className = 'chip ' + (support.supported ? 'ok' : 'bad')
+
+    function applyConfig() {
+      core.lang = langSel.value
+      core.continuous = true
+      core.whisperEndpoint = modeSel.value === 'whisper' ? whisperUrl.value : ''
+      whisperRow.style.display = modeSel.value === 'whisper' ? 'block' : 'none'
+      chipLang.textContent = langSel.value
+    }
+    langSel.addEventListener('change', applyConfig)
+    modeSel.addEventListener('change', applyConfig)
+    whisperUrl.addEventListener('input', applyConfig)
+
+    core.onStateChange = (s) => {
+      micBtn.classList.toggle('is-listening', s === 'listening')
+      micBtn.classList.toggle('is-processing', s === 'processing')
+      micBtn.setAttribute('aria-pressed', String(core.isListening))
+      micBtn.setAttribute('aria-label', core.isListening ? 'Остановить голосовой ввод' : 'Начать голосовой ввод')
+      dot.className = 'vi-dot ' + s
+      statusText.textContent =
+        s === 'listening' ? 'Слушаю… говорите' :
+        s === 'processing' ? 'Распознаю…' :
+        s === 'error' ? 'Ошибка' : 'Готово к работе'
+      chipMode.textContent = 'режим: ' + (core.mode || '—')
+    }
+    core.onResult = (r) => {
+      transcriptEl.innerHTML = escapeHtml(r.transcript) +
+        (r.interim ? `<span class="vi-interim">${escapeHtml(r.interim)}</span>` : '')
+      copyBtn.disabled = !r.transcript
+      clearBtn.disabled = !r.transcript && !r.interim
+      saveBtn.disabled = !r.transcript
+    }
+    core.onError = (e) => {
+      errorEl.textContent = e.message
+      errorEl.style.display = 'block'
+      setTimeout(() => { errorEl.style.display = 'none' }, 6000)
+    }
+    core.onEnd = () => { chipMode.textContent = 'режим: ' + (core.mode || '—') }
+
+    micBtn.addEventListener('click', () => core.toggle())
+    copyBtn.addEventListener('click', async () => {
+      await navigator.clipboard.writeText(core.transcript)
+      copyBtn.textContent = 'Скопировано ✓'
+      setTimeout(() => { copyBtn.textContent = 'Копировать' }, 1500)
+    })
+    clearBtn.addEventListener('click', () => { core.reset(); transcriptEl.innerHTML = '' })
+    saveBtn.addEventListener('click', () => {
+      const blob = new Blob([core.transcript], { type: 'text/plain;charset=utf-8' })
+      const a = document.createElement('a')
+      a.href = URL.createObjectURL(blob)
+      a.download = 'jarvis-transcript.txt'
+      a.click()
+      URL.revokeObjectURL(a.href)
+    })
+
+    // Пробел = старт/стоп
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'Space' && !/INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName)) {
+        e.preventDefault()
+        core.toggle()
+      }
+    })
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, (c) => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+      }[c]))
+    }
+
+    applyConfig()
+  </script>
+</body>
+</html>
