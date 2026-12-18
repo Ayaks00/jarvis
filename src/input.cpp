@@ -67,7 +67,7 @@ void paintPanel(POINT pos) {
         }
 
         // Подсказки справа: клавиши Enter и Esc.
-        Font small(L"Segoe UI", 12, FontStyleRegular, UnitPixel);
+        Font labelFont(L"Segoe UI", 12, FontStyleRegular, UnitPixel);
         StringFormat center;
         center.SetAlignment(StringAlignmentCenter);
         center.SetLineAlignment(StringAlignmentCenter);
@@ -79,7 +79,7 @@ void paintPanel(POINT pos) {
             Pen keyBorder(Color(255, 58, 68, 92), 1.2f);
             g.DrawPath(&keyBorder, &p);
             SolidBrush text(Color(255, 150, 162, 190));
-            g.DrawString(label, -1, &small, RectF(x, 48, w, 24), &center, &text);
+            g.DrawString(label, -1, &labelFont, RectF(x, 48, w, 24), &center, &text);
         };
         key(PILL_X + PILL_W - 24.0f - 44, 44, L"Esc");
         key(PILL_X + PILL_W - 24.0f - 44 - 10 - 66, 66, L"Enter");
