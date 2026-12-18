@@ -55,7 +55,7 @@ std::vector<float> record() {
     waveInStart(mic);
 
     std::vector<float> audio;
-    float noise = 1.0f, quiet = 0;
+    float noise = 1.0f, quiet = 0, peak = 0, threshold = 0.01f;
     bool speaking = false;
     int blocks = 0, next = 0;
     while (blocks < 300 && !stopRecording) {  // не дольше 30 с
@@ -75,11 +75,14 @@ std::vector<float> record() {
         waveInAddBuffer(mic, &headers[next], sizeof(WAVEHDR));
         next = (next + 1) % BUFFERS;
         overlayLevel(std::min(rms * 12, 1.0f));
+        peak = std::max(peak, rms);
         if (++blocks <= 3) {  // первые 0,3 с: замеряем фоновый шум
             noise = std::min(noise, rms);
+            if (rms > 0.03f) speaking = true;  // заговорили сразу после нажатия
             continue;
         }
-        if (rms > std::max(noise * 3, 0.01f)) {
+        threshold = std::clamp(noise * 3, 0.01f, 0.05f);  // громкий старт не должен заглушать порог
+        if (rms > threshold) {
             speaking = true;
             quiet = 0;
         } else {
@@ -92,6 +95,10 @@ std::vector<float> record() {
     for (auto& h : headers) waveInUnprepareHeader(mic, &h, sizeof(WAVEHDR));
     waveInClose(mic);
     CloseHandle(event);
+    char stats[160];
+    snprintf(stats, sizeof(stats), "запись: %d блоков, шум %.4f, порог %.4f, пик %.4f, речь %s, ручная остановка %s",
+             blocks, noise, threshold, peak, speaking ? "да" : "нет", stopRecording ? "да" : "нет");
+    logLine(stats);
     if (!speaking && !stopRecording) audio.clear();
     return audio;
 }
