@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -91,6 +92,18 @@ std::vector<float> record() {
     return audio;
 }
 
+// Whisper на шуме и музыке выдаёт метки вроде [музыка] или (тишина), а не речь.
+bool onlyNoiseTags(const std::string& text) {
+    std::string rest;
+    int depth = 0;
+    for (char c : text) {
+        if (c == '[' || c == '(') { ++depth; continue; }
+        if ((c == ']' || c == ')') && depth > 0) { --depth; continue; }
+        if (depth == 0 && !std::strchr(" .,!?-*\u2014\t\r\n", c)) rest += c;
+    }
+    return rest.empty();
+}
+
 std::string recognize(const std::vector<float>& audio) {
     whisper_full_params p = whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
     p.language = "ru";
@@ -102,7 +115,9 @@ std::string recognize(const std::vector<float>& audio) {
     for (int i = 0; i < whisper_full_n_segments(whisper); ++i)
         text += whisper_full_get_segment_text(whisper, i);
     size_t first = text.find_first_not_of(' ');
-    return first == std::string::npos ? "" : text.substr(first);
+    if (first == std::string::npos) return "";
+    text = text.substr(first);
+    return onlyNoiseTags(text) ? "" : text;
 }
 
 void load() {

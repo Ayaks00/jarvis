@@ -76,7 +76,11 @@ LlmConfig loadLlmConfig() {
     c.host.assign(u.lpszHostName, u.dwHostNameLength);
     c.port = u.nPort;
     c.secure = u.nScheme == INTERNET_SCHEME_HTTPS;
-    c.path = std::wstring(u.lpszUrlPath ? u.lpszUrlPath : L"", u.dwUrlPathLength) + L"/chat/completions";
+    std::wstring path(u.lpszUrlPath ? u.lpszUrlPath : L"", u.dwUrlPathLength);
+    const std::wstring tail = L"/chat/completions";
+    // Если в адресе уже указан полный путь, второй раз не дописываем.
+    bool full = path.size() >= tail.size() && path.compare(path.size() - tail.size(), tail.size(), tail) == 0;
+    c.path = full ? path : path + tail;
     // Ключ нельзя отправлять открытым текстом по сети.
     bool local = c.host == L"localhost" || c.host == L"127.0.0.1" || c.host == L"[::1]";
     if (!c.secure && !local && !c.key.empty())
@@ -107,7 +111,8 @@ json Agent::request(const json& messages) {
     DWORD got = 0;
     while (WinHttpReadData(req, buf, sizeof(buf), &got) && got) reply.append(buf, got);
     if (status != 200)
-        throw std::runtime_error("сервер ответил " + std::to_string(status) + ": " + clip(reply, 200));
+        throw std::runtime_error("сервер ответил " + std::to_string(status) + " на " +
+                                 utf8(cfg.host) + utf8(cfg.path) + ": " + clip(reply, 200));
     return json::parse(reply).at("choices").at(0).at("message");
 }
 
