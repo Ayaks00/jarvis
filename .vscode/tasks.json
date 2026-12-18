@@ -5,8 +5,24 @@
       "label": "build",
       "type": "process",
       "command": "cmd.exe",
-      "args": ["/c", "${workspaceFolder}\\build.bat"],
-      "group": { "kind": "build", "isDefault": true },
+      "args": [
+        "/c",
+        "${workspaceFolder}\\build.bat"
+      ],
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      },
+      "problemMatcher": "$msCompile"
+    },
+    {
+      "label": "run",
+      "type": "process",
+      "command": "cmd.exe",
+      "args": [
+        "/c",
+        "${workspaceFolder}\\run.bat"
+      ],
       "problemMatcher": "$msCompile"
     }
   ]
