@@ -75,11 +75,13 @@ Rotor randomRotor() {
     return r;
 }
 struct Term { float fx, fy, fz, phase, speed, weight, wspeed, wphase; };
+struct Mote { float a[3], s[3], ph[3], rs, rp, ramp; };  // собственное случайное блуждание одной частицы
 struct Scene {
     std::vector<float> radius, jitter, spark;  // положение, фаза и яркость каждой точки
     std::vector<std::pair<int, int>> links;    // тонкие нити между соседними точками
+    std::vector<Mote> motes;
     Rotor rot;
-    Term terms[4];
+    Term terms[6];
 } scene;
 
 void reroll() {  // новая сессия: форма и движение случайны заново
@@ -92,8 +94,18 @@ void reroll() {  // новая сессия: форма и движение сл
         uy[i] = y;
         uz[i] = std::sin(th) * ring;
         // почти все точки у поверхности, немного внутри: центр получается полым и тёмным
-        scene.radius.push_back(rnd(0, 1) < 0.78f ? rnd(0.82f, 1.0f) : rnd(0.3f, 0.82f));
+        scene.radius.push_back(rnd(0, 1) < 0.7f ? rnd(0.75f, 1.0f) : rnd(0.25f, 0.75f));
         scene.jitter.push_back(rnd(0, 6.28f));
+        Mote m;
+        for (int k = 0; k < 3; ++k) {
+            m.a[k] = rnd(0.08f, 0.4f);
+            m.s[k] = rnd(-2.2f, 2.2f);
+            m.ph[k] = rnd(0, 6.28f);
+        }
+        m.rs = rnd(0.4f, 3.0f);
+        m.rp = rnd(0, 6.28f);
+        m.ramp = rnd(0.05f, 0.28f);
+        scene.motes.push_back(m);
         scene.spark.push_back(rnd(0, 1) < 0.12f ? rnd(0.7f, 1.0f) : rnd(0.0f, 0.3f));  // редкие яркие искры
     }
     std::vector<std::pair<float, int>> nbr(N);
@@ -107,15 +119,15 @@ void reroll() {  // новая сессия: форма и движение сл
     scene.rot = randomRotor();
     float sum = 0;
     for (Term& k : scene.terms) {
-        auto freq = [] { return (rndi(0, 1) ? 1 : -1) * rnd(1.0f, 4.5f); };
-        k = {freq(), freq(), freq(), rnd(0, 6.28f), rnd(-1.6f, 1.6f), rnd(0.3f, 0.6f), rnd(0.2f, 0.9f), rnd(0, 6.28f)};
+        auto freq = [] { return (rndi(0, 1) ? 1 : -1) * rnd(0.8f, 5.5f); };
+        k = {freq(), freq(), freq(), rnd(0, 6.28f), rnd(-2.6f, 2.6f), rnd(0.3f, 0.6f), rnd(0.3f, 1.4f), rnd(0, 6.28f)};
         sum += k.weight;
     }
     for (Term& k : scene.terms) k.weight /= sum;  // форма не вылезает за окно
 }
 
 void advance(float dt) {
-    step(scene.rot, dt, (state == State::Think || state == State::Loading) ? 2.4f : 1.0f);
+    step(scene.rot, dt, (state == State::Think || state == State::Loading) ? 3.0f : 1.5f);
 }
 
 // ---------- подсветка по краям экрана ----------
@@ -223,7 +235,7 @@ void paint() {
         const float lvl = state == State::Listen ? smooth : 0.15f;
         const float baseR = 58 + 10 * lvl;
         const float flow = busyState ? 1.8f : 1.0f;
-        const float amp = 0.34f + 0.26f * lvl + (busyState ? 0.08f : 0.0f);
+        const float amp = 0.5f + 0.2f * lvl + (busyState ? 0.08f : 0.0f);
         circle(g, cx, cy, baseR * 2.2f, colorOf(50 + (int)(60 * lvl)), colorOf(0), PointF(cx, cy));
 
         struct V { float x, y, z; };
@@ -254,10 +266,20 @@ void paint() {
         pts.resize(N);
         for (int i = 0; i < N; ++i) {
             float y = 1 - 2 * (i + 0.5f) / N, ring = std::sqrt(1 - y * y), th = 2.39996323f * i;
-            V p{std::cos(th) * ring, y, std::sin(th) * ring};
-            float d = scene.radius[i] * blob(p) * (1 + 0.06f * std::sin(t * 1.3f + scene.jitter[i]));
+            const Mote& m = scene.motes[i];
+            V p{std::cos(th) * ring + m.a[0] * std::sin(t * m.s[0] * flow + m.ph[0]),
+                y + m.a[1] * std::sin(t * m.s[1] * flow + m.ph[1]),
+                std::sin(th) * ring + m.a[2] * std::sin(t * m.s[2] * flow + m.ph[2])};
+            float d = scene.radius[i] * blob(p) * (1 + m.ramp * std::sin(t * m.rs * flow + m.rp));
             V q = rotate(p, scene.rot.ry, scene.rot.rx);
-            pts[i] = {cx + q.x * baseR * d, cy + q.y * baseR * d, q.z, scene.radius[i]};
+            float ox = q.x * baseR * d, oy = q.y * baseR * d;
+            const float rr = std::hypot(ox, oy), rmax = 118;  // мягко прижимаем к краю окна, без обрезки
+            if (rr > 1e-3f) {
+                float k = rmax * std::tanh(rr / rmax) / rr;
+                ox *= k;
+                oy *= k;
+            }
+            pts[i] = {cx + ox, cy + oy, std::clamp(q.z, -1.0f, 1.0f), scene.radius[i]};
         }
         // тёмная полость в центре: оболочка из золотых нитей и искр вокруг пустоты
         circle(g, cx, cy, baseR * 0.8f, Color(120, 8, 5, 0), Color(0, 8, 5, 0), PointF(cx, cy));

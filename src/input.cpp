@@ -10,10 +10,10 @@ using std::min;
 using namespace Gdiplus;
 
 namespace {
-constexpr int PW = 500, PH = 100;  // панель целиком, вместе со свечением
-constexpr int PILL_X = 30, PILL_Y = 28, PILL_W = 440, PILL_H = 44;
-constexpr float RADIUS = 14;  // скругление углов
-constexpr int ED_X = 50, ED_Y = 36, ED_W = 400, ED_H = 28;  // поле ввода, в координатах панели
+constexpr int PW = 380, PH = 80;  // панель целиком, вместе со свечением
+constexpr int PILL_X = 30, PILL_Y = 22, PILL_W = 320, PILL_H = 34;
+constexpr float RADIUS = 11;  // скругление углов
+constexpr int ED_X = 46, ED_Y = 28, ED_W = 288, ED_H = 22;  // поле ввода, в координатах панели
 const COLORREF BG = RGB(18, 22, 34);
 
 HWND panel, host, edit;
@@ -131,7 +131,7 @@ void inputCreate(HINSTANCE instance) {
     RegisterClassW(&hc);
     host = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, hc.lpszClassName, L"", WS_POPUP, 0, 0,
                            ED_W, ED_H, nullptr, nullptr, instance, nullptr);
-    font = CreateFontW(-19, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0,
+    font = CreateFontW(-15, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0,
                        L"Segoe UI");
     edit = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL, 0, 1, ED_W, ED_H - 2,
                            host, nullptr, instance, nullptr);
@@ -148,7 +148,7 @@ void inputShow(std::function<void(const std::wstring&)> onSubmit) {
     MONITORINFO mi{sizeof(mi)};
     GetMonitorInfoW(MonitorFromPoint(cursor, MONITOR_DEFAULTTONEAREST), &mi);
     int sw = mi.rcMonitor.right - mi.rcMonitor.left, sh = mi.rcMonitor.bottom - mi.rcMonitor.top;
-    POINT pos{mi.rcMonitor.left + (sw - PW) / 2, mi.rcMonitor.top + sh * 57 / 100 - PH / 2};
+    POINT pos{mi.rcMonitor.left + (sw - PW) / 2, mi.rcMonitor.top + sh * 70 / 100 - PH / 2};
     paintPanel(pos);
     SetWindowPos(panel, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
     SetWindowPos(host, HWND_TOPMOST, pos.x + ED_X, pos.y + ED_Y, ED_W, ED_H, SWP_SHOWWINDOW);
