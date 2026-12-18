@@ -10,9 +10,10 @@ using std::min;
 using namespace Gdiplus;
 
 namespace {
-constexpr int PW = 720, PH = 120;  // панель целиком, вместе со свечением
-constexpr int PILL_X = 30, PILL_Y = 30, PILL_W = 660, PILL_H = 60;
-constexpr int ED_X = 104, ED_Y = 44, ED_W = 430, ED_H = 32;  // поле ввода, в координатах панели
+constexpr int PW = 500, PH = 100;  // панель целиком, вместе со свечением
+constexpr int PILL_X = 30, PILL_Y = 28, PILL_W = 440, PILL_H = 44;
+constexpr float RADIUS = 14;  // скругление углов
+constexpr int ED_X = 50, ED_Y = 36, ED_W = 400, ED_H = 28;  // поле ввода, в координатах панели
 const COLORREF BG = RGB(18, 22, 34);
 
 HWND panel, host, edit;
@@ -46,43 +47,16 @@ void paintPanel(POINT pos) {
 
         for (int i = 14; i >= 1; --i) {  // мягкое свечение вокруг
             GraphicsPath path;
-            roundRect(path, PILL_X - i, PILL_Y - i, PILL_W + 2.0f * i, PILL_H + 2.0f * i, PILL_H / 2.0f + i);
+            roundRect(path, PILL_X - i, PILL_Y - i, PILL_W + 2.0f * i, PILL_H + 2.0f * i, RADIUS + i);
             Pen glow(Color((BYTE)(46 - i * 3), 41, 211, 255), 2.0f);
             g.DrawPath(&glow, &path);
         }
         GraphicsPath pill;
-        roundRect(pill, PILL_X, PILL_Y, PILL_W, PILL_H, PILL_H / 2.0f);
+        roundRect(pill, PILL_X, PILL_Y, PILL_W, PILL_H, RADIUS);
         SolidBrush fill(Color(255, 18, 22, 34));
         g.FillPath(&fill, &pill);
         Pen border(Color(210, 41, 211, 255), 1.6f);
         g.DrawPath(&border, &pill);
-
-        // Значок слева: маленькая светящаяся сфера.
-        const float ix = PILL_X + 44.0f, iy = PILL_Y + PILL_H / 2.0f;
-        const float radius[3] = {17, 12, 7};
-        const int alpha[3] = {40, 90, 255};
-        for (int i = 0; i < 3; ++i) {
-            SolidBrush b(Color((BYTE)alpha[i], 41, 211, 255));
-            g.FillEllipse(&b, ix - radius[i], iy - radius[i], radius[i] * 2, radius[i] * 2);
-        }
-
-        // Подсказки справа: клавиши Enter и Esc.
-        Font labelFont(L"Segoe UI", 12, FontStyleRegular, UnitPixel);
-        StringFormat center;
-        center.SetAlignment(StringAlignmentCenter);
-        center.SetLineAlignment(StringAlignmentCenter);
-        auto key = [&](float x, float w, const wchar_t* label) {
-            GraphicsPath p;
-            roundRect(p, x, 48, w, 24, 7);
-            SolidBrush keyFill(Color(255, 30, 36, 52));
-            g.FillPath(&keyFill, &p);
-            Pen keyBorder(Color(255, 58, 68, 92), 1.2f);
-            g.DrawPath(&keyBorder, &p);
-            SolidBrush text(Color(255, 150, 162, 190));
-            g.DrawString(label, -1, &labelFont, RectF(x, 48, w, 24), &center, &text);
-        };
-        key(PILL_X + PILL_W - 24.0f - 44, 44, L"Esc");
-        key(PILL_X + PILL_W - 24.0f - 44 - 10 - 66, 66, L"Enter");
     }
     POINT src{0, 0}, at = pos;
     SIZE size{PW, PH};
@@ -118,14 +92,6 @@ LRESULT CALLBACK editProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     }
     if (m == WM_CHAR && (w == VK_RETURN || w == VK_ESCAPE || w == 1)) return 0;  // без звукового сигнала
     LRESULT r = CallWindowProcW(editOriginal, h, m, w, l);
-    if (m == WM_PAINT && GetWindowTextLengthW(h) == 0) {  // подсказка в пустом поле
-        HDC dc = GetDC(h);
-        SelectObject(dc, font);
-        SetBkMode(dc, TRANSPARENT);
-        SetTextColor(dc, RGB(105, 116, 142));
-        TextOutW(dc, 2, 1, L"Введите команду…", 16);
-        ReleaseDC(h, dc);
-    }
     return r;
 }
 
@@ -165,7 +131,7 @@ void inputCreate(HINSTANCE instance) {
     RegisterClassW(&hc);
     host = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, hc.lpszClassName, L"", WS_POPUP, 0, 0,
                            ED_W, ED_H, nullptr, nullptr, instance, nullptr);
-    font = CreateFontW(-22, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0,
+    font = CreateFontW(-19, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0,
                        L"Segoe UI");
     edit = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL, 0, 1, ED_W, ED_H - 2,
                            host, nullptr, instance, nullptr);
@@ -182,7 +148,7 @@ void inputShow(std::function<void(const std::wstring&)> onSubmit) {
     MONITORINFO mi{sizeof(mi)};
     GetMonitorInfoW(MonitorFromPoint(cursor, MONITOR_DEFAULTTONEAREST), &mi);
     int sw = mi.rcMonitor.right - mi.rcMonitor.left, sh = mi.rcMonitor.bottom - mi.rcMonitor.top;
-    POINT pos{mi.rcMonitor.left + (sw - PW) / 2, mi.rcMonitor.top + sh * 38 / 100 - PH / 2};
+    POINT pos{mi.rcMonitor.left + (sw - PW) / 2, mi.rcMonitor.top + sh * 57 / 100 - PH / 2};
     paintPanel(pos);
     SetWindowPos(panel, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
     SetWindowPos(host, HWND_TOPMOST, pos.x + ED_X, pos.y + ED_Y, ED_W, ED_H, SWP_SHOWWINDOW);
