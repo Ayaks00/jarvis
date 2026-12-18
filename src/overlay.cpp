@@ -56,22 +56,32 @@ void paint() {
         g.SetSmoothingMode(SmoothingModeAntiAlias);
         g.SetTextRenderingHint(TextRenderingHintAntiAlias);
 
+        // Шар из точек: две оболочки, вращение, реакция на голос.
         const float cx = W / 2.0f, cy = 130;
-        float pulse = state == State::Listen ? smooth : 0.12f + 0.08f * std::sin(t * 4);
-        float r = 44 + 22 * pulse;
-        circle(g, cx, cy, r * 2.2f, colorOf(210), colorOf(0), PointF(cx, cy));
-        circle(g, cx, cy, r, Color(255, 255, 255, 255), colorOf(255, 0.55f),
-               PointF(cx - r * 0.3f, cy - r * 0.3f));
+        const bool busyState = state == State::Think || state == State::Loading;
+        const float lvl = state == State::Listen ? smooth : 0.15f;
+        const float baseR = 76 + 16 * lvl;
+        circle(g, cx, cy, baseR * 1.9f, colorOf(60 + (int)(70 * lvl)), colorOf(0), PointF(cx, cy));
 
-        float speed = (state == State::Think || state == State::Loading) ? 260.0f : 60.0f;
-        for (int i = 0; i < 2; ++i) {
-            float k = i == 0 ? r * 1.28f : r * 1.52f;
-            Pen pen(colorOf(200 - i * 90), 2.5f);
-            pen.SetStartCap(LineCapRound);
-            pen.SetEndCap(LineCapRound);
-            float start = t * speed * (i == 0 ? 1.0f : -1.4f);
-            g.DrawArc(&pen, cx - k, cy - k, k * 2, k * 2, start, 100.0f);
-            g.DrawArc(&pen, cx - k, cy - k, k * 2, k * 2, start + 180, 70.0f);
+        const int N = 520;
+        const float golden = 2.39996323f, spin = t * (busyState ? 1.6f : 0.5f), tilt = 0.35f;
+        const float cs = std::cos(spin), sn = std::sin(spin), ct = std::cos(tilt), st = std::sin(tilt);
+        SolidBrush dot(colorOf(255));
+        for (int pass = 0; pass < 2; ++pass) {  // сначала дальняя сторона, потом ближняя
+            for (int i = 0; i < N; ++i) {
+                float y = 1 - 2 * (i + 0.5f) / N, ring = std::sqrt(1 - y * y), th = golden * i;
+                float x = std::cos(th) * ring, z = std::sin(th) * ring;
+                float shell = i % 3 == 0 ? 0.62f : 1.0f;
+                float wave = state == State::Listen ? 0.12f * lvl * std::sin(t * 7 + i * 0.37f)
+                                                    : 0.05f * std::sin(t * 4 - y * 6);
+                float d = shell * (1 + wave);
+                float x2 = x * cs + z * sn, z2 = -x * sn + z * cs;
+                float y3 = y * ct - z2 * st, z3 = y * st + z2 * ct;
+                if ((z3 >= 0) != (pass == 1)) continue;
+                float f = (z3 + 1) / 2, size = 1.2f + 2.6f * f;
+                dot.SetColor(colorOf(60 + (int)(170 * f)));
+                g.FillEllipse(&dot, cx + x2 * baseR * d - size / 2, cy + y3 * baseR * d - size / 2, size, size);
+            }
         }
 
         if (!caption.empty()) {
