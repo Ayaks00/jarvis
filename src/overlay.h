@@ -2,7 +2,7 @@
 #include <string>
 #include <windows.h>
 
-enum class State { Loading, Listen, Think, Done, Error };
+enum class State { Loading, Listen, Think, Done, Error, Speak };  // порядок совпадает с OrbMode
 
 void overlayCreate(HINSTANCE instance);
 // Можно вызывать из любого потока. hideAfterMs = 0: не прятать.

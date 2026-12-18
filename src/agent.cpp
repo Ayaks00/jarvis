@@ -2,6 +2,7 @@
 #include "agent.h"
 #include "common.h"
 #include <winhttp.h>
+#include <algorithm>
 #include <stdexcept>
 #include <fstream>
 #include <map>
@@ -64,6 +65,13 @@ LlmConfig loadLlmConfig() {
     LlmConfig c;
     c.key = get("LLM_API_KEY");
     c.model = get("LLM_MODEL");
+    std::string voice = get("VOICE");
+    for (char& ch : voice) ch = (char)std::tolower((unsigned char)ch);
+    c.voice = !(voice == "off" || voice == "0" || voice == "false" || voice == "no");
+    c.voiceName = get("VOICE_NAME");
+    if (!get("VOICE_RATE").empty()) {
+        try { c.voiceRate = std::clamp(std::stod(get("VOICE_RATE")), 0.5, 3.0); } catch (...) {}
+    }
     std::string base = get("LLM_BASE_URL");
     if (base.empty() || c.model.empty()) throw std::runtime_error("в .env нужны LLM_BASE_URL и LLM_MODEL");
     while (!base.empty() && base.back() == '/') base.pop_back();

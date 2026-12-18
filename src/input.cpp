@@ -14,7 +14,7 @@ constexpr int PW = 380, PH = 80;  // панель целиком, вместе �
 constexpr int PILL_X = 30, PILL_Y = 22, PILL_W = 320, PILL_H = 34;
 constexpr float RADIUS = 11;  // скругление углов
 constexpr int ED_X = 46, ED_Y = 28, ED_W = 288, ED_H = 22;  // поле ввода, в координатах панели
-const COLORREF BG = RGB(18, 22, 34);
+const COLORREF BG = RGB(20, 17, 12);
 
 HWND panel, host, edit;
 WNDPROC editOriginal;
@@ -48,14 +48,14 @@ void paintPanel(POINT pos) {
         for (int i = 14; i >= 1; --i) {  // мягкое свечение вокруг
             GraphicsPath path;
             roundRect(path, PILL_X - i, PILL_Y - i, PILL_W + 2.0f * i, PILL_H + 2.0f * i, RADIUS + i);
-            Pen glow(Color((BYTE)(46 - i * 3), 41, 211, 255), 2.0f);
+            Pen glow(Color((BYTE)(46 - i * 3), 255, 176, 48), 2.0f);
             g.DrawPath(&glow, &path);
         }
         GraphicsPath pill;
         roundRect(pill, PILL_X, PILL_Y, PILL_W, PILL_H, RADIUS);
-        SolidBrush fill(Color(255, 18, 22, 34));
+        SolidBrush fill(Color(255, 20, 17, 12));
         g.FillPath(&fill, &pill);
-        Pen border(Color(210, 41, 211, 255), 1.6f);
+        Pen border(Color(210, 255, 196, 72), 1.6f);
         g.DrawPath(&border, &pill);
     }
     POINT src{0, 0}, at = pos;
@@ -98,7 +98,7 @@ LRESULT CALLBACK editProc(HWND h, UINT m, WPARAM w, LPARAM l) {
 LRESULT CALLBACK hostProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     switch (m) {
     case WM_CTLCOLOREDIT:
-        SetTextColor((HDC)w, RGB(236, 242, 255));
+        SetTextColor((HDC)w, RGB(255, 243, 222));
         SetBkColor((HDC)w, BG);
         return (LRESULT)background;
     case WM_ACTIVATE:  // клик в другое окно закрывает ввод

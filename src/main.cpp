@@ -3,6 +3,7 @@
 #include "common.h"
 #include "input.h"
 #include "overlay.h"
+#include "speech.h"
 #include <mmsystem.h>
 #include <urlmon.h>
 #include <objbase.h>
@@ -27,6 +28,9 @@ constexpr UINT WM_TEXT_MODE = WM_APP + 10;
 DWORD uiThread = 0;
 std::unique_ptr<Agent> agent;
 whisper_context* whisper = nullptr;
+bool voiceOn = true;
+double voiceRate = 1.05;
+std::string voiceName;
 
 void logLine(const std::string& s) {
     OutputDebugStringW((wide(s) + L"\n").c_str());  // видно в консоли отладки VS Code
@@ -135,6 +139,9 @@ void load() {
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     try {
         LlmConfig config = loadLlmConfig();
+        voiceOn = config.voice;
+        voiceRate = config.voiceRate;
+        voiceName = config.voiceName;
 #ifdef JARVIS_CUDA
         const std::string name = "ggml-large-v3-turbo-q5_0.bin";  // для видеокарты
 #else
@@ -183,7 +190,14 @@ void process(const std::string& text) {
     logLine("команда: " + text);
     overlayShow(State::Think, wide(text));
     std::string answer = agent->run(text, confirm, [] { return cancel.load(); });
-    overlayShow(State::Done, wide(answer), (int)std::min<size_t>(3000 + answer.size() * 25, 12000));
+    bool spoke = false;
+    if (voiceOn && !cancel) {  // озвучиваем ответ, сфера дышит в такт речи
+        overlayShow(State::Speak, wide(answer));
+        spoke = speak(speakable(answer), voiceRate, voiceName, [] { return cancel.load(); }, overlayLevel);
+        overlayLevel(0);
+    }
+    int hide = spoke ? 2500 : (int)std::min<size_t>(3000 + answer.size() * 25, 12000);
+    overlayShow(State::Done, wide(answer), cancel ? 1500 : hide);
 }
 
 void command() {

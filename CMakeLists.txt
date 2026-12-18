@@ -12,9 +12,15 @@ FetchContent_Declare(whisper URL https://github.com/ggml-org/whisper.cpp/archive
 FetchContent_Declare(json URL https://github.com/nlohmann/json/releases/download/v3.11.3/json.tar.xz)
 FetchContent_MakeAvailable(whisper json)
 
-add_executable(jarvis WIN32 src/main.cpp src/overlay.cpp src/input.cpp src/tools.cpp src/agent.cpp)
+add_executable(jarvis WIN32 src/main.cpp src/orb.cpp src/speech.cpp src/overlay.cpp src/input.cpp src/tools.cpp src/agent.cpp)
 set_target_properties(jarvis PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 target_compile_definitions(jarvis PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
+if(MSVC)
+    # C++/WinRT для голосового вывода требует строгого режима только в speech.cpp
+    set_source_files_properties(src/speech.cpp PROPERTIES COMPILE_OPTIONS "/permissive-")
+    target_link_libraries(jarvis PRIVATE windowsapp)
+endif()
+
 if(GGML_CUDA)
   target_compile_definitions(jarvis PRIVATE JARVIS_CUDA)
 endif()

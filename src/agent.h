@@ -12,6 +12,9 @@ struct LlmConfig {
     INTERNET_PORT port = 443;
     bool secure = true;
     std::string key, model;
+    bool voice = true;      // озвучивать ответы (VOICE=off в .env выключает)
+    double voiceRate = 1.05;  // скорость речи (VOICE_RATE)
+    std::string voiceName;  // часть названия голоса, например Pavel (VOICE_NAME)
 };
 
 // Читает .env и собирает настройки. Бросает исключение с понятным текстом.
