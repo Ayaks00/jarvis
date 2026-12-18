@@ -1,6 +1,7 @@
 // Джарвис: Ctrl+J, голосовая команда, выполнение.
 #include "agent.h"
 #include "common.h"
+#include "input.h"
 #include "overlay.h"
 #include <mmsystem.h>
 #include <urlmon.h>
@@ -20,7 +21,10 @@ namespace fs = std::filesystem;
 
 namespace {
 constexpr int RATE = 16000, BLOCK = 1600;  // блок 0,1 с
-std::atomic<bool> busy{true}, ready{false}, recording{false}, stopRecording{false}, cancel{false};
+std::atomic<bool> busy{true}, ready{false}, recording{false}, stopRecording{false}, cancel{false},
+    toText{false};
+constexpr UINT WM_TEXT_MODE = WM_APP + 10;
+DWORD uiThread = 0;
 std::unique_ptr<Agent> agent;
 whisper_context* whisper = nullptr;
 
@@ -167,44 +171,77 @@ bool confirm(const std::string& name, const json& args) {
                        MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2 | MB_TOPMOST | MB_SETFOREGROUND) == IDYES;
 }
 
+// Выполняет готовую команду: из распознанной речи или набранную вручную.
+void process(const std::string& text) {
+    logLine("команда: " + text);
+    overlayShow(State::Think, wide(text));
+    std::string answer = agent->run(text, confirm, [] { return cancel.load(); });
+    overlayShow(State::Done, wide(answer), (int)std::min<size_t>(3000 + answer.size() * 25, 12000));
+}
+
 void command() {
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    bool handedOff = false;
     try {
         std::vector<float> audio = record();
         recording = false;
-        if (audio.size() < RATE / 2) {
+        if (toText) {  // второе нажатие: вместо голоса открываем ручной ввод
+            toText = false;
+            handedOff = true;
+            busy = false;
+            PostThreadMessageW(uiThread, WM_TEXT_MODE, 0, 0);
+        } else if (audio.size() < RATE / 2) {
             overlayShow(State::Error, L"Ничего не услышал", 2000);
         } else {
             overlayShow(State::Think, L"Распознаю…");
             std::string text = recognize(audio);
-            if (text.empty()) {
-                overlayShow(State::Error, L"Не разобрал", 2000);
-            } else {
-                logLine("команда: " + text);
-                overlayShow(State::Think, wide(text));
-                std::string answer = agent->run(text, confirm, [] { return cancel.load(); });
-                overlayShow(State::Done, wide(answer), (int)std::min<size_t>(3000 + answer.size() * 25, 12000));
-            }
+            if (text.empty()) overlayShow(State::Error, L"Не разобрал", 2000);
+            else process(text);
         }
     } catch (const std::exception& e) {
         logLine(std::string("ошибка: ") + e.what());
         overlayShow(State::Error, L"Ошибка: " + wide(e.what()), 6000);
     }
     recording = false;
+    if (!handedOff) busy = false;
+    CoUninitialize();
+}
+
+void typed(std::string text) {
+    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    try {
+        process(text);
+    } catch (const std::exception& e) {
+        logLine(std::string("ошибка: ") + e.what());
+        overlayShow(State::Error, L"Ошибка: " + wide(e.what()), 6000);
+    }
     busy = false;
     CoUninitialize();
 }
 
+void onText(const std::wstring& text) {  // поток интерфейса, после Enter
+    bool expected = false;
+    if (!busy.compare_exchange_strong(expected, true)) return;
+    cancel = false;
+    std::thread(typed, utf8(text)).detach();
+}
+
 void hotkey() {
+    if (inputVisible()) {  // третье нажатие закрывает ввод
+        inputHide();
+        return;
+    }
     bool expected = false;
     if (ready && busy.compare_exchange_strong(expected, true)) {
         stopRecording = false;
+        toText = false;
         cancel = false;
         recording = true;
-        overlayShow(State::Listen, L"Слушаю…");
+        overlayShow(State::Listen, L"Слушаю…  Ctrl+J ещё раз: ввод текстом");
         std::thread(command).detach();
     } else if (recording) {
-        stopRecording = true;  // второе нажатие: закончить запись
+        toText = true;  // второе нажатие: бросить запись и открыть ручной ввод
+        stopRecording = true;
     } else if (ready) {
         cancel = true;  // нажатие во время работы: отменить
         overlayShow(State::Think, L"Отменяю…");
@@ -214,12 +251,14 @@ void hotkey() {
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     SetProcessDPIAware();
+    uiThread = GetCurrentThreadId();
     CreateMutexW(nullptr, FALSE, L"JarvisSingleInstance");
     if (GetLastError() == ERROR_ALREADY_EXISTS) {
         MessageBoxW(nullptr, L"Джарвис уже запущен.", L"Джарвис", MB_ICONINFORMATION);
         return 1;
     }
     overlayCreate(instance);
+    inputCreate(instance);
     if (!RegisterHotKey(nullptr, 1, MOD_CONTROL | MOD_NOREPEAT, 'J')) {
         MessageBoxW(nullptr, L"Ctrl+J уже занят другой программой.", L"Джарвис",
                     MB_ICONERROR | MB_TOPMOST);
@@ -230,6 +269,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
         if (msg.message == WM_HOTKEY) {
             hotkey();
+            continue;
+        }
+        if (msg.message == WM_TEXT_MODE) {
+            overlayHide();
+            inputShow(onText);
             continue;
         }
         TranslateMessage(&msg);

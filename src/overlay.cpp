@@ -12,7 +12,7 @@ using namespace Gdiplus;
 
 namespace {
 constexpr int W = 520, H = 340;
-constexpr UINT MSG_SHOW = WM_APP + 1;
+constexpr UINT MSG_SHOW = WM_APP + 1, MSG_HIDE = WM_APP + 2;
 constexpr UINT_PTR ANIM = 1, CLOSE = 2;
 
 struct Update { State state; std::wstring caption; int hideAfter; };
@@ -56,33 +56,93 @@ void paint() {
         g.SetSmoothingMode(SmoothingModeAntiAlias);
         g.SetTextRenderingHint(TextRenderingHintAntiAlias);
 
-        // Шар из точек: две оболочки, вращение, реакция на голос.
+        // Аморфное ядро из вложенных слоёв точек и вращающиеся геометрические слои.
         const float cx = W / 2.0f, cy = 130;
         const bool busyState = state == State::Think || state == State::Loading;
         const float lvl = state == State::Listen ? smooth : 0.15f;
-        const float baseR = 76 + 16 * lvl;
-        circle(g, cx, cy, baseR * 1.9f, colorOf(60 + (int)(70 * lvl)), colorOf(0), PointF(cx, cy));
+        const float baseR = 62 + 12 * lvl;
+        const float flow = busyState ? 1.8f : 1.0f;  // скорость течения формы
+        const float amp = 0.22f + 0.30f * lvl + (busyState ? 0.08f : 0.0f);
+        circle(g, cx, cy, baseR * 2.1f, colorOf(55 + (int)(70 * lvl)), colorOf(0), PointF(cx, cy));
 
-        const int N = 520;
-        const float golden = 2.39996323f, spin = t * (busyState ? 1.6f : 0.5f), tilt = 0.35f;
-        const float cs = std::cos(spin), sn = std::sin(spin), ct = std::cos(tilt), st = std::sin(tilt);
+        struct V { float x, y, z; };
+        auto rotate = [](V v, float ry, float rx) {
+            float x = v.x * std::cos(ry) + v.z * std::sin(ry);
+            float z = -v.x * std::sin(ry) + v.z * std::cos(ry);
+            float y = v.y * std::cos(rx) - z * std::sin(rx);
+            z = v.y * std::sin(rx) + z * std::cos(rx);
+            return V{x, y, z};
+        };
+        auto mix = [&](int alpha, float white) {  // цвет состояния, подмешанный к белому
+            Color c = colorOf(255);
+            auto m = [&](BYTE v) { return (BYTE)(v + (255 - v) * white); };
+            return Color((BYTE)std::clamp(alpha, 0, 255), m(c.GetR()), m(c.GetG()), m(c.GetB()));
+        };
+        // Расстояние до центра меняется от точки к точке и во времени: форма «течёт».
+        auto blob = [&](V p, float phase) {
+            float tt = t * flow + phase;
+            float n = 0.50f * std::sin(2.1f * p.x + tt * 0.9f) * std::cos(1.7f * p.y - tt * 0.7f) +
+                      0.35f * std::sin(3.0f * p.z + 2.0f * p.x - tt * 1.3f) +
+                      0.25f * std::sin(4.0f * p.y + 3.0f * p.z + tt * 1.1f);
+            return 1 + amp * n;
+        };
+
+        struct Shell { float radius; int count; float spin; float tilt; float size; };
+        const Shell shells[] = {{1.00f, 230, 0.45f, 0.35f, 1.25f}, {0.78f, 190, -0.75f, -0.55f, 0.9f},
+                                {0.56f, 120, 1.10f, 0.95f, 0.8f}, {0.34f, 60, -1.60f, 0.25f, 0.7f}};
+        const float speedUp = busyState ? 2.2f : 1.0f;
         SolidBrush dot(colorOf(255));
         for (int pass = 0; pass < 2; ++pass) {  // сначала дальняя сторона, потом ближняя
-            for (int i = 0; i < N; ++i) {
-                float y = 1 - 2 * (i + 0.5f) / N, ring = std::sqrt(1 - y * y), th = golden * i;
-                float x = std::cos(th) * ring, z = std::sin(th) * ring;
-                float shell = i % 3 == 0 ? 0.62f : 1.0f;
-                float wave = state == State::Listen ? 0.12f * lvl * std::sin(t * 7 + i * 0.37f)
-                                                    : 0.05f * std::sin(t * 4 - y * 6);
-                float d = shell * (1 + wave);
-                float x2 = x * cs + z * sn, z2 = -x * sn + z * cs;
-                float y3 = y * ct - z2 * st, z3 = y * st + z2 * ct;
-                if ((z3 >= 0) != (pass == 1)) continue;
-                float f = (z3 + 1) / 2, size = 1.2f + 2.6f * f;
-                dot.SetColor(colorOf(60 + (int)(170 * f)));
-                g.FillEllipse(&dot, cx + x2 * baseR * d - size / 2, cy + y3 * baseR * d - size / 2, size, size);
+            int layer = 0;
+            for (const Shell& sh : shells) {
+                ++layer;
+                for (int i = 0; i < sh.count; ++i) {
+                    float y = 1 - 2 * (i + 0.5f) / sh.count, ring = std::sqrt(1 - y * y), th = 2.39996323f * i;
+                    V p{std::cos(th) * ring, y, std::sin(th) * ring};
+                    float d = sh.radius * blob(p, layer * 1.7f);
+                    V q = rotate(p, t * sh.spin * speedUp, sh.tilt);
+                    if ((q.z >= 0) != (pass == 1)) continue;
+                    float f = (q.z + 1) / 2, size = (1.1f + 2.4f * f) * sh.size;
+                    dot.SetColor(mix(55 + (int)(180 * f), 0.35f * f * (layer / 4.0f)));
+                    g.FillEllipse(&dot, cx + q.x * baseR * d - size / 2, cy + q.y * baseR * d - size / 2,
+                                  size, size);
+                }
             }
         }
+
+        // Геометрические слои: тонкие кольца и многоугольники, дальняя часть бледнее.
+        Pen pen(colorOf(120), 1.6f);
+        pen.SetStartCap(LineCapRound);
+        pen.SetEndCap(LineCapRound);
+        auto edge = [&](V a, V b, float k, int alphaMax) {
+            float f = ((a.z + b.z) / 2 / k + 1) / 2;
+            pen.SetColor(mix(25 + (int)(alphaMax * f), 0.25f));
+            g.DrawLine(&pen, cx + a.x, cy + a.y, cx + b.x, cy + b.y);
+        };
+        const float ringR[3] = {baseR * 1.30f, baseR * 1.48f, baseR * 1.66f};
+        const float ringTilt[3] = {1.25f, 0.55f, -0.80f}, ringSpin[3] = {0.5f, -0.35f, 0.25f};
+        for (int r = 0; r < 3; ++r) {
+            const int SEG = 72;
+            V prev{};
+            for (int j = 0; j <= SEG; ++j) {
+                float a = 6.2831853f * j / SEG;
+                V v = rotate(V{std::cos(a) * ringR[r], std::sin(a) * ringR[r], 0}, t * ringSpin[r] * speedUp,
+                             ringTilt[r]);
+                if (j > 0 && ((j - 1) % 24) < 16) edge(prev, v, ringR[r], 230);  // три дуги на кольцо
+                prev = v;
+            }
+        }
+        auto polygon = [&](int sides, float R, float ry, float rx, float rz) {
+            V prev{};
+            for (int j = 0; j <= sides; ++j) {
+                float a = 6.2831853f * (j % sides) / sides + rz;
+                V v = rotate(V{std::cos(a) * R, std::sin(a) * R, 0}, ry, rx);
+                if (j > 0) edge(prev, v, R, 240);
+                prev = v;
+            }
+        };
+        polygon(3, baseR * 0.95f, t * 0.9f * speedUp, 0.6f, t * 0.4f);
+        polygon(6, baseR * 1.12f, -t * 0.6f * speedUp, -0.9f, 0.0f);
 
         if (!caption.empty()) {
             Font font(L"Segoe UI", 15, FontStyleRegular, UnitPixel);
@@ -136,7 +196,7 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         paint();
         return 0;
     }
-    if (msg == WM_TIMER && wp == CLOSE) {
+    if (msg == MSG_HIDE || (msg == WM_TIMER && wp == CLOSE)) {
         KillTimer(hwnd, ANIM);
         KillTimer(hwnd, CLOSE);
         ShowWindow(hwnd, SW_HIDE);
@@ -166,3 +226,5 @@ void overlayShow(State s, const std::wstring& text, int hideAfterMs) {
 }
 
 void overlayLevel(float value) { level = value; }
+
+void overlayHide() { PostMessageW(window, MSG_HIDE, 0, 0); }
