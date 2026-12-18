@@ -19,6 +19,8 @@ if(MSVC)
     # C++/WinRT для голосового вывода требует строгого режима только в speech.cpp
     set_source_files_properties(src/speech.cpp PROPERTIES COMPILE_OPTIONS "/permissive-")
     target_link_libraries(jarvis PRIVATE windowsapp)
+    # Запуск от имени администратора (окно UAC один раз при старте)
+    target_link_options(jarvis PRIVATE "/MANIFESTUAC:level='requireAdministrator' uiAccess='false'")
 endif()
 
 if(GGML_CUDA)

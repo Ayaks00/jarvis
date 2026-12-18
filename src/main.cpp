@@ -28,7 +28,7 @@ constexpr UINT WM_TEXT_MODE = WM_APP + 10;
 DWORD uiThread = 0;
 std::unique_ptr<Agent> agent;
 whisper_context* whisper = nullptr;
-bool voiceOn = true;
+bool voiceOn = true, autoConfirm = true;
 double voiceRate = 1.05;
 std::string voiceName;
 
@@ -142,6 +142,7 @@ void load() {
         voiceOn = config.voice;
         voiceRate = config.voiceRate;
         voiceName = config.voiceName;
+        autoConfirm = config.autoConfirm;
 #ifdef JARVIS_CUDA
         const std::string name = "ggml-large-v3-turbo-q5_0.bin";  // для видеокарты
 #else
@@ -176,6 +177,7 @@ void load() {
 }
 
 bool confirm(const std::string& name, const json& args) {
+    if (autoConfirm) return true;  // всё выполняется сразу, без окна подтверждения
     std::string details = args.dump(2, ' ', false, json::error_handler_t::replace);
     if (details.size() > 1500)
         details = clip(details, 1500) + "\n…\nПоказано начало, всего байт: " + std::to_string(details.size());
