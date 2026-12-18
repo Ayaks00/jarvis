@@ -73,33 +73,20 @@ Rotor randomRotor() {
     r.roll = rnd(0.2f, 2.0f);
     return r;
 }
-struct Shell { float radius; int count; float size; Rotor rot; };
-struct Ring { float radius; int period, on; Rotor rot; };
-struct Poly { int sides; float radius, z, spinZ; Rotor rot; };
 struct Term { float fx, fy, fz, phase, speed, weight, wspeed, wphase; };
 struct Scene {
-    std::vector<Shell> shells;
-    std::vector<Ring> rings;
-    std::vector<Poly> polys;
+    std::vector<float> radius, jitter;  // положение и фаза каждой точки облака
+    Rotor rot;
     Term terms[4];
 } scene;
 
-void reroll() {  // новая сессия: всё случайно заново
+void reroll() {  // новая сессия: форма и движение случайны заново
     scene = Scene{};
-    int layers = rndi(3, 6);
-    float gap = rnd(0.13f, 0.22f);
-    for (int i = 0; i < layers; ++i) {
-        float radius = std::max(0.15f, 1.0f - i * gap * rnd(0.8f, 1.2f));
-        scene.shells.push_back({radius, (int)(rnd(70, 240) * (0.35f + radius)),
-                                rnd(0.7f, 1.3f) * (0.7f + 0.5f * radius), randomRotor()});
+    for (int i = 0; i < 720; ++i) {
+        scene.radius.push_back(std::pow(rnd(0.0f, 1.0f), 0.4f));  // гуще у поверхности, но без чёткой границы
+        scene.jitter.push_back(rnd(0, 6.28f));
     }
-    const int periods[] = {18, 24, 36, 48};
-    for (int i = 0, n = rndi(2, 5); i < n; ++i) {
-        int period = periods[rndi(0, 3)];
-        scene.rings.push_back({rnd(1.25f, 1.65f), period, (int)(period * rnd(0.4f, 0.8f)), randomRotor()});
-    }
-    for (int i = 0, n = rndi(1, 3); i < n; ++i)
-        scene.polys.push_back({rndi(3, 8), rnd(0.8f, 1.3f), rnd(0, 6.28f), rnd(-0.9f, 0.9f), randomRotor()});
+    scene.rot = randomRotor();
     float sum = 0;
     for (Term& k : scene.terms) {
         auto freq = [] { return (rndi(0, 1) ? 1 : -1) * rnd(1.0f, 4.5f); };
@@ -110,22 +97,16 @@ void reroll() {  // новая сессия: всё случайно занов�
 }
 
 void advance(float dt) {
-    const float speed = (state == State::Think || state == State::Loading) ? 3.2f : 1.5f;
-    for (Shell& s : scene.shells) step(s.rot, dt, speed);
-    for (Ring& r : scene.rings) step(r.rot, dt, speed * 0.7f);
-    for (Poly& p : scene.polys) {
-        step(p.rot, dt, speed);
-        p.z += p.spinZ * dt;
-    }
+    step(scene.rot, dt, (state == State::Think || state == State::Loading) ? 2.4f : 1.0f);
 }
 
 // ---------- подсветка по краям экрана ----------
 void glowRender() {  // рисуется один раз на смену цвета; пульс делается прозрачностью окна
-    const int D = std::min(160, std::min(glowW, glowH) / 4);
+    const int D = std::min(130, std::min(glowW, glowH) / 4);
     std::vector<float> table(D);
     for (int d = 0; d < D; ++d) {
         float x = 1 - d / (float)D;
-        table[d] = x * x * x;
+        table[d] = 0.75f * x * x * x;
     }
     Color c = colorOf(255);
     const float cr = c.GetR(), cg = c.GetG(), cb = c.GetB();
@@ -182,9 +163,9 @@ void glowShow(bool relocate) {
 
 void glowPaint(float smoothLevel) {
     if (!glowBmp || !glowReady) return;
-    float strength = state == State::Listen ? 0.35f + 0.65f * smoothLevel
-                   : (state == State::Think || state == State::Loading) ? 0.6f + 0.25f * std::sin(t * 3)
-                                                                         : 0.85f;
+    float strength = state == State::Listen ? 0.25f + 0.55f * smoothLevel
+                   : (state == State::Think || state == State::Loading) ? 0.4f + 0.15f * std::sin(t * 3)
+                                                                         : 0.6f;
     int alpha = std::clamp((int)(255 * strength * glowFade), 0, 255);
     BLENDFUNCTION blend{AC_SRC_OVER, 0, (BYTE)alpha, AC_SRC_ALPHA};
     POINT pos{glowX, glowY}, src{0, 0};
@@ -218,14 +199,14 @@ void paint() {
         g.SetSmoothingMode(SmoothingModeAntiAlias);
         g.SetTextRenderingHint(TextRenderingHintAntiAlias);
 
-        // Случайная сцена: слои, кольца и многоугольники каждый раз другие и всё время дрейфуют.
+        // Одно аморфное облако: форма течёт, без колец, слоёв и других выделенных частей.
         const float cx = W / 2.0f, cy = 130;
         const bool busyState = state == State::Think || state == State::Loading;
         const float lvl = state == State::Listen ? smooth : 0.15f;
-        const float baseR = 62 + 12 * lvl;
+        const float baseR = 58 + 10 * lvl;
         const float flow = busyState ? 1.8f : 1.0f;
-        const float amp = 0.22f + 0.30f * lvl + (busyState ? 0.08f : 0.0f);
-        circle(g, cx, cy, baseR * 2.1f, colorOf(55 + (int)(70 * lvl)), colorOf(0), PointF(cx, cy));
+        const float amp = 0.34f + 0.26f * lvl + (busyState ? 0.08f : 0.0f);
+        circle(g, cx, cy, baseR * 2.2f, colorOf(50 + (int)(60 * lvl)), colorOf(0), PointF(cx, cy));
 
         struct V { float x, y, z; };
         auto rotate = [](V v, float ry, float rx) {
@@ -240,8 +221,7 @@ void paint() {
             auto m = [&](BYTE v) { return (BYTE)(v + (255 - v) * white); };
             return Color((BYTE)std::clamp(alpha, 0, 255), m(c.GetR()), m(c.GetG()), m(c.GetB()));
         };
-        // Расстояние до центра задают четыре случайные волны, которые сами медленно меняют силу.
-        auto blob = [&](V p) {
+        auto blob = [&](V p) {  // четыре случайные волны, которые сами меняют силу
             float n = 0;
             for (const Term& k : scene.terms) {
                 float arg = k.fx * p.x + k.fy * p.y + k.fz * p.z + k.phase + t * flow * k.speed;
@@ -250,53 +230,27 @@ void paint() {
             return 1 + amp * n;
         };
 
+        struct Pt { float x, y, z, r; };
+        static std::vector<Pt> pts;
+        const int N = (int)scene.radius.size();
+        pts.resize(N);
+        for (int i = 0; i < N; ++i) {
+            float y = 1 - 2 * (i + 0.5f) / N, ring = std::sqrt(1 - y * y), th = 2.39996323f * i;
+            V p{std::cos(th) * ring, y, std::sin(th) * ring};
+            float d = scene.radius[i] * blob(p) * (1 + 0.06f * std::sin(t * 1.3f + scene.jitter[i]));
+            V q = rotate(p, scene.rot.ry, scene.rot.rx);
+            pts[i] = {cx + q.x * baseR * d, cy + q.y * baseR * d, q.z, scene.radius[i]};
+        }
+        for (int i = 0; i < N; i += 36) {  // мягкие пятна: общая масса вместо отдельных точек
+            circle(g, pts[i].x, pts[i].y, 26, colorOf(34), colorOf(0), PointF(pts[i].x, pts[i].y));
+        }
         SolidBrush dot(colorOf(255));
-        const int layers = (int)scene.shells.size();
         for (int pass = 0; pass < 2; ++pass) {  // сначала дальняя сторона, потом ближняя
-            for (int L = 0; L < layers; ++L) {
-                const Shell& sh = scene.shells[L];
-                for (int i = 0; i < sh.count; ++i) {
-                    float y = 1 - 2 * (i + 0.5f) / sh.count, ring = std::sqrt(1 - y * y), th = 2.39996323f * i;
-                    V p{std::cos(th) * ring, y, std::sin(th) * ring};
-                    float d = sh.radius * blob(p);
-                    V q = rotate(p, sh.rot.ry, sh.rot.rx);
-                    if ((q.z >= 0) != (pass == 1)) continue;
-                    float f = (q.z + 1) / 2, size = (1.1f + 2.4f * f) * sh.size;
-                    dot.SetColor(mix(55 + (int)(180 * f), 0.35f * f * ((L + 1.0f) / layers)));
-                    g.FillEllipse(&dot, cx + q.x * baseR * d - size / 2, cy + q.y * baseR * d - size / 2,
-                                  size, size);
-                }
-            }
-        }
-
-        // Геометрические слои: тонкие кольца и многоугольники, дальняя часть бледнее.
-        Pen pen(colorOf(120), 1.6f);
-        pen.SetStartCap(LineCapRound);
-        pen.SetEndCap(LineCapRound);
-        auto edge = [&](V a, V b, float k, int alphaMax) {
-            float f = ((a.z + b.z) / 2 / k + 1) / 2;
-            pen.SetColor(mix(25 + (int)(alphaMax * f), 0.25f));
-            g.DrawLine(&pen, cx + a.x, cy + a.y, cx + b.x, cy + b.y);
-        };
-        for (const Ring& rg : scene.rings) {
-            const float R = baseR * rg.radius;
-            const int SEG = 72;
-            V prev{};
-            for (int j = 0; j <= SEG; ++j) {
-                float a = 6.2831853f * j / SEG;
-                V v = rotate(V{std::cos(a) * R, std::sin(a) * R, 0}, rg.rot.ry, rg.rot.rx);
-                if (j > 0 && ((j - 1) % rg.period) < rg.on) edge(prev, v, R, 230);
-                prev = v;
-            }
-        }
-        for (const Poly& pg : scene.polys) {
-            const float R = baseR * pg.radius;
-            V prev{};
-            for (int j = 0; j <= pg.sides; ++j) {
-                float a = 6.2831853f * (j % pg.sides) / pg.sides + pg.z;
-                V v = rotate(V{std::cos(a) * R, std::sin(a) * R, 0}, pg.rot.ry, pg.rot.rx);
-                if (j > 0) edge(prev, v, R, 240);
-                prev = v;
+            for (const Pt& pt : pts) {
+                if ((pt.z >= 0) != (pass == 1)) continue;
+                float f = (pt.z + 1) / 2, size = 0.9f + 1.9f * f;
+                dot.SetColor(mix(40 + (int)(150 * f), 0.5f * (1 - pt.r)));  // центр светлее краёв
+                g.FillEllipse(&dot, pt.x - size / 2, pt.y - size / 2, size, size);
             }
         }
 
