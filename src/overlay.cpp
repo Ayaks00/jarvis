@@ -6,6 +6,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <vector>
 #include <objidl.h>
 using std::max;
@@ -33,6 +34,13 @@ float smooth = 0, t = 0, captionFade = 0;
 unsigned raise = 0, glowTick = 0;
 ULONGLONG lastTick = 0;
 bool active = false;  // сфера показана
+HWND captionWin;      // подпись: отдельное окно, подгоняется под текст, чтобы он был виден целиком
+HDC captionDC;
+HBITMAP captionBmp;
+void* captionBits;
+int captionW = 0, captionH = 0;
+bool captionDirty = true;
+float captionShown = 0;
 HWND glowWin;         // подсветка по краям экрана
 HDC glowDC;
 HBITMAP glowBmp;
@@ -132,36 +140,80 @@ void roundRect(GraphicsPath& p, float x, float y, float w, float h, float r) {
     p.CloseFigure();
 }
 
-void paint() {
-    orbRender((uint32_t*)surfaceBits);
-    if (!caption.empty()) {
-        Bitmap canvas(W, H, W * 4, PixelFormat32bppPARGB, (BYTE*)surfaceBits);
+void captionPaint() {
+    if (caption.empty() || !active) {
+        ShowWindow(captionWin, SW_HIDE);
+        return;
+    }
+    HDC screen = GetDC(nullptr);
+    POINT cursor;
+    GetCursorPos(&cursor);
+    MONITORINFO mi{sizeof(mi)};
+    GetMonitorInfoW(MonitorFromPoint(cursor, MONITOR_DEFAULTTONEAREST), &mi);
+    const int mw = mi.rcMonitor.right - mi.rcMonitor.left, mh = mi.rcMonitor.bottom - mi.rcMonitor.top;
+    const float pad = 18, py = 11, margin = 14;
+    const float maxTextW = std::min(780.0f, mw * 0.6f - 2 * pad), maxH = mh * 0.5f - 2 * (py + margin);
+    // Подбираем размер шрифта, чтобы весь текст поместился.
+    StringFormat format;
+    format.SetAlignment(StringAlignmentCenter);
+    Bitmap probe(1, 1, PixelFormat32bppPARGB);
+    Graphics measure(&probe);
+    float size = 19;
+    RectF used;
+    for (;; size -= 1) {
+        Font font(L"Segoe UI", size, FontStyleRegular, UnitPixel);
+        measure.MeasureString(caption.c_str(), -1, &font, RectF(0, 0, maxTextW, 100000), &format, &used);
+        if (used.Height <= maxH || size <= 12) break;
+    }
+    used.Height = std::min(used.Height, maxH);
+    const int w = (int)std::ceil(used.Width + 2 * (pad + margin)) + 4, h = (int)std::ceil(used.Height + 2 * (py + margin));
+    if (!captionBmp || w != captionW || h != captionH) {
+        if (captionBmp) DeleteObject(captionBmp);
+        BITMAPINFO info{};
+        info.bmiHeader = {sizeof(BITMAPINFOHEADER), w, -h, 1, 32, BI_RGB};
+        captionBmp = CreateDIBSection(screen, &info, DIB_RGB_COLORS, &captionBits, nullptr, 0);
+        SelectObject(captionDC, captionBmp);
+        captionW = w;
+        captionH = h;
+    }
+    memset(captionBits, 0, (size_t)w * h * 4);
+    {
+        Bitmap canvas(w, h, w * 4, PixelFormat32bppPARGB, (BYTE*)captionBits);
         Graphics g(&canvas);
         g.SetSmoothingMode(SmoothingModeAntiAlias);
         g.SetTextRenderingHint(TextRenderingHintAntiAlias);
-        Font font(L"Segoe UI", 15, FontStyleRegular, UnitPixel);
-        StringFormat format;
-        format.SetAlignment(StringAlignmentCenter);
-        format.SetTrimming(StringTrimmingEllipsisWord);
-        RectF area(60, 318, W - 120, 70), used;
-        g.MeasureString(caption.c_str(), -1, &font, area, &format, &used);
-        const float f = captionFade, px = 16, py = 8;
-        const float x = used.X - px, y = used.Y - py, w = used.Width + 2 * px, h = used.Height + 2 * py;
-        for (int i = 8; i >= 1; --i) {  // мягкое золотое свечение вокруг подписи
+        Font font(L"Segoe UI", size, FontStyleRegular, UnitPixel);
+        const float f = captionFade, x = margin, y = margin, bw = w - 2 * margin, bh = h - 2 * margin;
+        for (int i = 10; i >= 1; --i) {  // мягкое золотое свечение вокруг подписи
             GraphicsPath path;
-            roundRect(path, x - i, y - i, w + 2.0f * i, h + 2.0f * i, 14.0f + i);
-            Pen glow(colorOf((int)((30 - i * 3) * f)), 2.0f);
+            roundRect(path, x - i, y - i, bw + 2.0f * i, bh + 2.0f * i, 16.0f + i);
+            Pen glow(colorOf((int)((26 - i * 2) * f)), 2.0f);
             g.DrawPath(&glow, &path);
         }
         GraphicsPath pill;
-        roundRect(pill, x, y, w, h, 14);
-        SolidBrush back(Color((BYTE)(215 * f), 14, 12, 10));
+        roundRect(pill, x, y, bw, bh, 16);
+        SolidBrush back(Color((BYTE)(220 * f), 14, 12, 10));
         g.FillPath(&back, &pill);
         Pen border(colorOf((int)(170 * f)), 1.2f);
         g.DrawPath(&border, &pill);
         SolidBrush text(Color((BYTE)(255 * f), 255, 243, 222));
-        g.DrawString(caption.c_str(), -1, &font, area, &format, &text);
+        g.DrawString(caption.c_str(), -1, &font, RectF(x + pad, y + py, bw - 2 * pad, used.Height), &format, &text);
     }
+    POINT pos{mi.rcMonitor.left + (mw - w) / 2, mi.rcMonitor.top + mh / 2 + 120 - (int)margin};
+    pos.y = std::max((int)mi.rcMonitor.top, std::min((int)pos.y, (int)mi.rcMonitor.bottom - 10 - h));
+    POINT src{0, 0};
+    SIZE size2{w, h};
+    BLENDFUNCTION blend{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
+    UpdateLayeredWindow(captionWin, screen, &pos, &size2, captionDC, &src, 0, &blend, ULW_ALPHA);
+    if (!IsWindowVisible(captionWin))
+        SetWindowPos(captionWin, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    ReleaseDC(nullptr, screen);
+    captionShown = captionFade;
+    captionDirty = false;
+}
+
+void paint() {
+    orbRender((uint32_t*)surfaceBits);
     // Центр того монитора, где находится курсор.
     HDC screen = GetDC(nullptr);
     POINT cursor;
@@ -184,7 +236,8 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         const bool newCaption = caption != u->caption;
         state = u->state;
         caption = u->caption;
-        if (newCaption) captionFade = 0;
+        if (newCaption || !wasActive) captionFade = 0;
+        captionDirty = true;
         KillTimer(hwnd, CLOSE);
         if (u->hideAfter) SetTimer(hwnd, CLOSE, u->hideAfter, nullptr);
         delete u;
@@ -198,6 +251,7 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         SetTimer(hwnd, ANIM, 16, nullptr);
         orbUpdate(0.016f, (OrbMode)(int)state, smooth);
         paint();
+        captionPaint();
         // Поверх всех окон, не забирая фокус у программы, в которой вы работаете.
         SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0,
                      SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
@@ -216,6 +270,7 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             captionFade = std::min(1.0f, captionFade + dt * 5);
             orbUpdate(dt, (OrbMode)(int)state, smooth);
             paint();
+            if (captionDirty || captionShown < 1.0f) captionPaint();
         }
         if ((++glowTick & 1) == 0) glowPaint(smooth);
         if (!active && glowFade < 0.02f) {  // подсветка угасла
@@ -227,6 +282,7 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     if (msg == MSG_HIDE || (msg == WM_TIMER && wp == CLOSE)) {
         KillTimer(hwnd, CLOSE);
         ShowWindow(hwnd, SW_HIDE);
+        ShowWindow(captionWin, SW_HIDE);
         active = false;
         glowTarget = 0;  // подсветка плавно гаснет, таймер анимации ещё работает
         return 0;
@@ -256,6 +312,20 @@ void overlayCreate(HINSTANCE instance) {
     surface = CreateDIBSection(screen, &info, DIB_RGB_COLORS, &surfaceBits, nullptr, 0);
     SelectObject(surfaceDC, surface);
     ReleaseDC(nullptr, screen);
+
+    WNDCLASSW cc{};
+    cc.lpfnWndProc = DefWindowProcW;
+    cc.hInstance = instance;
+    cc.lpszClassName = L"JarvisCaption";
+    RegisterClassW(&cc);
+    captionWin = CreateWindowExW(
+        WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+        cc.lpszClassName, L"", WS_POPUP, 0, 0, 100, 100, nullptr, nullptr, instance, nullptr);
+    {
+        HDC screen2 = GetDC(nullptr);
+        captionDC = CreateCompatibleDC(screen2);
+        ReleaseDC(nullptr, screen2);
+    }
 
     WNDCLASSW gc{};
     gc.lpfnWndProc = DefWindowProcW;

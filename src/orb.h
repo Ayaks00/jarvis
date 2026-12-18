@@ -2,7 +2,7 @@
 #pragma once
 #include <cstdint>
 
-constexpr int ORB_W = 600, ORB_H = 400;      // размер кадра
+constexpr int ORB_W = 600, ORB_H = 320;      // размер кадра
 constexpr float ORB_CX = 300, ORB_CY = 160;  // центр сферы в кадре
 
 enum class OrbMode { Loading, Listen, Think, Done, Error, Speak };

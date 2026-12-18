@@ -15,6 +15,7 @@ struct LlmConfig {
     bool voice = true;      // озвучивать ответы (VOICE=off в .env выключает)
     double voiceRate = 1.05;  // скорость речи (VOICE_RATE)
     std::string voiceName;  // часть названия голоса, например Pavel (VOICE_NAME)
+    bool wake = true;       // отзываться на слово «Джарвис» (WAKE=off выключает)
     bool autoConfirm = true;  // выполнять всё без окон подтверждения (AUTO_CONFIRM=off возвращает их)
 };
 

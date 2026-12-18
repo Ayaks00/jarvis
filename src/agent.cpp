@@ -70,6 +70,9 @@ LlmConfig loadLlmConfig() {
     for (char& ch : voice) ch = (char)std::tolower((unsigned char)ch);
     c.voice = !(voice == "off" || voice == "0" || voice == "false" || voice == "no");
     c.voiceName = get("VOICE_NAME");
+    std::string wakeMode = get("WAKE");
+    for (char& ch : wakeMode) ch = (char)std::tolower((unsigned char)ch);
+    c.wake = !(wakeMode == "off" || wakeMode == "0" || wakeMode == "false" || wakeMode == "no");
     std::string confirmMode = get("AUTO_CONFIRM");
     for (char& ch : confirmMode) ch = (char)std::tolower((unsigned char)ch);
     c.autoConfirm = !(confirmMode == "off" || confirmMode == "0" || confirmMode == "false" || confirmMode == "no");
