@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdint>
 #include <random>
+#include <utility>
 #include <vector>
 #include <objidl.h>
 using std::max;
@@ -37,8 +38,8 @@ bool glowReady = false;
 State glowRendered = State::Loading;
 
 Color colorOf(int alpha, float shade = 1.0f) {
-    static const int rgb[][3] = {{138, 147, 166}, {41, 211, 255}, {157, 107, 255},
-                                 {62, 230, 138}, {255, 84, 112}};
+    static const int rgb[][3] = {{255, 170, 40}, {255, 188, 56}, {255, 150, 30},
+                                 {255, 214, 110}, {255, 84, 112}};
     const int* c = rgb[(int)state];
     return Color((BYTE)alpha, (BYTE)(c[0] * shade), (BYTE)(c[1] * shade), (BYTE)(c[2] * shade));
 }
@@ -75,16 +76,33 @@ Rotor randomRotor() {
 }
 struct Term { float fx, fy, fz, phase, speed, weight, wspeed, wphase; };
 struct Scene {
-    std::vector<float> radius, jitter;  // положение и фаза каждой точки облака
+    std::vector<float> radius, jitter, spark;  // положение, фаза и яркость каждой точки
+    std::vector<std::pair<int, int>> links;    // тонкие нити между соседними точками
     Rotor rot;
     Term terms[4];
 } scene;
 
 void reroll() {  // новая сессия: форма и движение случайны заново
     scene = Scene{};
-    for (int i = 0; i < 720; ++i) {
-        scene.radius.push_back(std::pow(rnd(0.0f, 1.0f), 0.4f));  // гуще у поверхности, но без чёткой границы
+    const int N = 720;
+    std::vector<float> ux(N), uy(N), uz(N);
+    for (int i = 0; i < N; ++i) {
+        float y = 1 - 2 * (i + 0.5f) / N, ring = std::sqrt(1 - y * y), th = 2.39996323f * i;
+        ux[i] = std::cos(th) * ring;
+        uy[i] = y;
+        uz[i] = std::sin(th) * ring;
+        // почти все точки у поверхности, немного внутри: центр получается полым и тёмным
+        scene.radius.push_back(rnd(0, 1) < 0.78f ? rnd(0.82f, 1.0f) : rnd(0.3f, 0.82f));
         scene.jitter.push_back(rnd(0, 6.28f));
+        scene.spark.push_back(rnd(0, 1) < 0.12f ? rnd(0.7f, 1.0f) : rnd(0.0f, 0.3f));  // редкие яркие искры
+    }
+    std::vector<std::pair<float, int>> nbr(N);
+    for (int i = 0; i < N; ++i) {  // нити: от точки к одной-двум из ближайших соседей
+        for (int j = 0; j < N; ++j)
+            nbr[j] = {j == i ? -2.0f : -(ux[i] * ux[j] + uy[i] * uy[j] + uz[i] * uz[j]), j};
+        std::partial_sort(nbr.begin(), nbr.begin() + 10, nbr.end());
+        for (int k = 0; k < 2; ++k)
+            if (rnd(0, 1) < 0.6f) scene.links.push_back({i, nbr[rndi(0, 9)].second});
     }
     scene.rot = randomRotor();
     float sum = 0;
@@ -102,11 +120,11 @@ void advance(float dt) {
 
 // ---------- подсветка по краям экрана ----------
 void glowRender() {  // рисуется один раз на смену цвета; пульс делается прозрачностью окна
-    const int D = std::min(130, std::min(glowW, glowH) / 4);
+    const int D = std::min(100, std::min(glowW, glowH) / 4);
     std::vector<float> table(D);
     for (int d = 0; d < D; ++d) {
         float x = 1 - d / (float)D;
-        table[d] = 0.75f * x * x * x;
+        table[d] = 0.5f * x * x * x;
     }
     Color c = colorOf(255);
     const float cr = c.GetR(), cg = c.GetG(), cb = c.GetB();
@@ -241,15 +259,29 @@ void paint() {
             V q = rotate(p, scene.rot.ry, scene.rot.rx);
             pts[i] = {cx + q.x * baseR * d, cy + q.y * baseR * d, q.z, scene.radius[i]};
         }
+        // тёмная полость в центре: оболочка из золотых нитей и искр вокруг пустоты
+        circle(g, cx, cy, baseR * 0.8f, Color(120, 8, 5, 0), Color(0, 8, 5, 0), PointF(cx, cy));
         for (int i = 0; i < N; i += 36) {  // мягкие пятна: общая масса вместо отдельных точек
-            circle(g, pts[i].x, pts[i].y, 26, colorOf(34), colorOf(0), PointF(pts[i].x, pts[i].y));
+            circle(g, pts[i].x, pts[i].y, 26, colorOf(22), colorOf(0), PointF(pts[i].x, pts[i].y));
+        }
+        Pen pen(colorOf(255), 0.8f);
+        for (const auto& l : scene.links) {  // тонкие нити
+            const Pt& a = pts[l.first];
+            const Pt& b = pts[l.second];
+            float f = (a.z + b.z) / 4 + 0.5f;
+            float tw = 0.65f + 0.35f * std::sin(t * 2.1f + scene.jitter[l.first]);
+            pen.SetColor(mix(14 + (int)(70 * f * tw), 0.35f));
+            g.DrawLine(&pen, a.x, a.y, b.x, b.y);
         }
         SolidBrush dot(colorOf(255));
         for (int pass = 0; pass < 2; ++pass) {  // сначала дальняя сторона, потом ближняя
-            for (const Pt& pt : pts) {
+            for (int i = 0; i < N; ++i) {
+                const Pt& pt = pts[i];
                 if ((pt.z >= 0) != (pass == 1)) continue;
-                float f = (pt.z + 1) / 2, size = 0.9f + 1.9f * f;
-                dot.SetColor(mix(40 + (int)(150 * f), 0.5f * (1 - pt.r)));  // центр светлее краёв
+                float f = (pt.z + 1) / 2, sp = scene.spark[i];
+                float tw = 0.7f + 0.3f * std::sin(t * 3 + scene.jitter[i]);
+                float size = 0.8f + 1.6f * f + 2.4f * sp * tw;
+                dot.SetColor(mix(40 + (int)(150 * f + 60 * sp * tw), std::min(1.0f, 0.5f * (1 - pt.r) + 0.4f * sp)));
                 g.FillEllipse(&dot, pt.x - size / 2, pt.y - size / 2, size, size);
             }
         }
